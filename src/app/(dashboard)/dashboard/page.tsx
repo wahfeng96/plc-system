@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -56,6 +57,7 @@ export default function DashboardPage() {
           supabase.from('schedules')
             .select('*, teacher:teachers(name), room:rooms(name)')
             .eq('day_of_week', todayDayOfWeek)
+            .eq('academic_year', currentAcademicYear())
             .eq('status', 'active'),
           supabase.from('attendance')
             .select('*, student:students(name), class_session:class_sessions(teacher_id, schedule:schedules(subject), teacher:teachers(name))')
@@ -98,7 +100,7 @@ export default function DashboardPage() {
       } else if (role === 'teacher' && teacher) {
         const [studentsRes, sessionsRes] = await Promise.all([
           supabase.from('student_subjects').select('id', { count: 'exact', head: true })
-            .eq('teacher_id', teacher.id).eq('status', 'active'),
+            .eq('teacher_id', teacher.id).eq('academic_year', currentAcademicYear()).eq('status', 'active'),
           supabase.from('class_sessions').select('id', { count: 'exact', head: true })
             .eq('teacher_id', teacher.id)
             .gte('date', getMonday(today).toISOString().split('T')[0])

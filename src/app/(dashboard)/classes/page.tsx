@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import type { ClassType } from '@/lib/types'
+import { academicYears, currentAcademicYear } from '@/lib/academic-year'
 import { FORM_LEVELS } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ export default function ClassesPage() {
   const [classes, setClasses] = useState<ClassType[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [year, setYear] = useState(currentAcademicYear)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ClassType | null>(null)
   const [saving, setSaving] = useState(false)
@@ -84,11 +86,6 @@ export default function ClassesPage() {
     setSaving(true)
 
     if (editing) {
-      const oldName = editing.name
-      const oldExam = editing.exam_system
-      const newName = form.name
-      const newExam = form.exam_system
-
       const { error } = await supabase.from('class_types').update({
         name: form.name,
         subject: form.subject,
@@ -97,21 +94,9 @@ export default function ClassesPage() {
       }).eq('id', editing.id)
       if (error) { alert(`Error: ${error.message}`); setSaving(false); return }
 
-      // Cascade rename to student_subjects and schedules so students don't get disconnected
-      if (oldName !== newName || oldExam !== newExam) {
-        await Promise.all([
-          supabase.from('student_subjects')
-            .update({ subject: newName, exam_system: newExam })
-            .eq('subject', oldName)
-            .eq('exam_system', oldExam),
-          supabase.from('schedules')
-            .update({ subject: newName, exam_system: newExam })
-            .eq('subject', oldName)
-            .eq('exam_system', oldExam),
-        ])
-      }
     } else {
       const { error } = await supabase.from('class_types').insert({
+        academic_year: year,
         name: form.name,
         subject: form.subject,
         exam_system: form.exam_system,
@@ -128,17 +113,18 @@ export default function ClassesPage() {
   async function handleDelete() {
     if (!deleteConfirm) return
     setDeleting(true)
-    await supabase.from('class_types').delete().eq('id', deleteConfirm.id)
+    const { error } = await supabase.from('class_types').delete().eq('id', deleteConfirm.id)
+    if (error) { alert(`Cannot delete this class: ${error.message}`); setDeleting(false); return }
     setDeleting(false)
     setDeleteConfirm(null)
     load()
   }
 
-  const filtered = classes.filter(c =>
+  const filtered = classes.filter(c => c.academic_year === year && (
     c.name.toLowerCase().includes(search.toLowerCase()) ||
     c.subject.toLowerCase().includes(search.toLowerCase()) ||
     c.form_level.toLowerCase().includes(search.toLowerCase())
-  )
+  ))
 
   // Group by form level for nice display
   const groupedByForm = new Map<string, ClassType[]>()
@@ -161,17 +147,23 @@ export default function ClassesPage() {
         )}
       </div>
 
+      <div className="mb-4 flex items-center gap-3">
+        <Label htmlFor="class-year">Academic year</Label>
+        <select id="class-year" className="h-9 rounded border px-3" value={year} onChange={e => setYear(Number(e.target.value))}>
+          {academicYears(classes.map(c => c.academic_year)).map(y => <option key={y}>{y}</option>)}
+        </select>
+      </div>
       {/* Search */}
       <div className="relative mb-4">
         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
         <Input placeholder="Search classes..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
       </div>
 
-      {classes.length === 0 ? (
+      {filtered.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-gray-400">
             <BookOpen className="h-12 w-12 mx-auto mb-3 opacity-50" />
-            <p>No classes defined yet.</p>
+            <p>No matching classes for {year}.</p>
             {isAdmin && <p className="mt-1">Click <strong>Add Class</strong> to create your first class type.</p>}
           </CardContent>
         </Card>
@@ -213,7 +205,7 @@ export default function ClassesPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Edit Class' : 'Add Class'}</DialogTitle>
+            <DialogTitle>{editing ? 'Edit Class' : 'Add Class'} — {year}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-1">

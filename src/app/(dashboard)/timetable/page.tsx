@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { SUBJECTS, CLASS_TYPES } from '@/lib/types'
+import { CLASS_TYPES } from '@/lib/types'
 import { Plus, Ban, RefreshCw } from 'lucide-react'
 
 const TEACHER_COLORS = [
@@ -86,9 +86,9 @@ export default function TimetablePage() {
   const [exExisting, setExExisting] = useState<ScheduleException | null>(null)
 
   const [form, setForm] = useState({
-    teacher_id: '', room_id: '', subject: SUBJECTS[0], exam_system: 'SPM',
+    teacher_id: '', room_id: '', subject: '', exam_system: 'SPM',
     day_of_week: 1, start_time: '14:00', end_time: '16:00', class_type: 'large_group',
-    effective_from: new Date().toISOString().split('T')[0],
+    academic_year: Number(selectedDateStr.slice(0, 4)), effective_from: selectedDateStr,
   })
   const supabase = createClient()
 
@@ -132,13 +132,13 @@ export default function TimetablePage() {
   function getReplacements(dateStr: string) {
     return exceptions.filter(e =>
       e.type === 'replacement' &&
-      e.replacement_date === dateStr
+      e.replacement_date === dateStr && schedules.some(s => s.id === e.schedule_id && s.academic_year === Number(dateStr.slice(0, 4)))
     )
   }
 
   function getSlotSchedules(roomId: string, time: string) {
     const regular = schedules.filter(s => {
-      if (s.room_id !== roomId || s.day_of_week !== selectedDay) return false
+      if (s.academic_year !== Number(selectedDateStr.slice(0, 4)) || s.room_id !== roomId || s.day_of_week !== selectedDay) return false
       if (s.start_time <= time && s.end_time > time) return true
       return false
     })
@@ -161,9 +161,9 @@ export default function TimetablePage() {
     setDeleteConfirm(false)
     setForm({
       teacher_id: teachers[0]?.id || '', room_id: roomId || rooms[0]?.id || '',
-      subject: SUBJECTS[0], exam_system: 'SPM',
+      subject: '', exam_system: 'SPM',
       day_of_week: selectedDay, start_time: time || '14:00', end_time: time ? `${parseInt(time) + 2}:00` : '16:00',
-      class_type: 'large_group', effective_from: new Date().toISOString().split('T')[0],
+      class_type: 'large_group', academic_year: Number(selectedDateStr.slice(0, 4)), effective_from: selectedDateStr,
     })
     setDialogOpen(true)
   }
@@ -175,7 +175,7 @@ export default function TimetablePage() {
       teacher_id: s.teacher_id, room_id: s.room_id, subject: s.subject,
       exam_system: s.exam_system, day_of_week: s.day_of_week,
       start_time: s.start_time, end_time: s.end_time, class_type: s.class_type,
-      effective_from: s.effective_from,
+      academic_year: s.academic_year, effective_from: s.effective_from,
     })
     setDialogOpen(true)
   }
@@ -255,9 +255,11 @@ export default function TimetablePage() {
     if (!form.start_time || !form.end_time) { alert('Please set both start and end time.'); return }
     if (form.start_time >= form.end_time) { alert('End time must be after start time.'); return }
 
+    if (!classTypes.some(c => c.academic_year === form.academic_year && c.name === form.subject && c.exam_system === form.exam_system) && !(editSchedule && editSchedule.subject === form.subject && editSchedule.exam_system === form.exam_system)) { alert('Select a class for this academic year.'); return }
+    if (Number(form.effective_from.slice(0, 4)) !== form.academic_year) { alert('Effective date must be within the class year.'); return }
     setSaving(true)
     const conflicts = schedules.filter(s =>
-      s.room_id === form.room_id && s.day_of_week === form.day_of_week &&
+      s.academic_year === form.academic_year && s.room_id === form.room_id && s.day_of_week === form.day_of_week &&
       s.start_time < form.end_time && s.end_time > form.start_time &&
       s.id !== editSchedule?.id
     )
@@ -567,15 +569,15 @@ export default function TimetablePage() {
                   <div className="space-y-1 col-span-2">
                     <Label>Class</Label>
                     <select
-                      value={classTypes.find(ct => ct.name === form.subject && ct.exam_system === form.exam_system)?.id || ''}
+                      value={classTypes.find(ct => ct.academic_year === form.academic_year && ct.name === form.subject && ct.exam_system === form.exam_system)?.id || ''}
                       onChange={e => {
-                        const ct = classTypes.find(c => c.id === e.target.value)
+                        const ct = classTypes.find(c => c.academic_year === form.academic_year && c.id === e.target.value)
                         if (ct) setForm(f => ({ ...f, subject: ct.name, exam_system: ct.exam_system }))
                       }}
                       className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm"
                     >
                       <option value="">Select class</option>
-                      {classTypes.map(ct => <option key={ct.id} value={ct.id}>{ct.name}</option>)}
+                      {classTypes.filter(c => c.academic_year === form.academic_year).map(ct => <option key={ct.id} value={ct.id}>{ct.name}</option>)}
                     </select>
                   </div>
                   <div className="space-y-1">

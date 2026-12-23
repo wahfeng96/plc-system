@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import type { Schedule, Teacher, Room } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -20,6 +21,7 @@ export default function GuardPage() {
       .from('schedules')
       .select('*, teacher:teachers(*), room:rooms(*)')
       .eq('day_of_week', dayOfWeek)
+      .eq('academic_year', currentAcademicYear())
       .eq('status', 'active')
       .order('start_time')
     setSchedules(data || [])

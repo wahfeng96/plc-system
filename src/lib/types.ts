@@ -56,6 +56,7 @@ export interface Room {
 
 export interface Schedule {
   id: string
+  academic_year: number
   teacher_id: string
   room_id: string
   subject: string
@@ -74,6 +75,7 @@ export interface Schedule {
 
 export interface ClassType {
   id: string
+  academic_year: number
   name: string
   subject: string
   exam_system: string

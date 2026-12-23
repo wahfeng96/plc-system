@@ -1,3 +1,4 @@
+import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
@@ -9,7 +10,7 @@ export default async function PublicPage() {
   const supabase = await createClient()
 
   const [schedulesRes, , , exceptionsRes] = await Promise.all([
-    supabase.from('schedules').select('*, teacher:teachers(*), room:rooms(*)').eq('status', 'active'),
+    supabase.from('schedules').select('*, teacher:teachers(*), room:rooms(*)').eq('academic_year', currentAcademicYear()).eq('status', 'active'),
     supabase.from('rooms').select('*').eq('status', 'active').order('name'),
     supabase.from('teachers').select('*').eq('status', 'active').order('name'),
     supabase.from('schedule_exceptions').select('*').eq('affects', 'all').order('date', { ascending: false }).limit(10),

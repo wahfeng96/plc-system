@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import type { Schedule, Room } from '@/lib/types'
@@ -22,6 +23,7 @@ export default function MySchedulePage() {
       .from('schedules')
       .select('*, room:rooms(*)')
       .eq('teacher_id', teacher.id)
+      .eq('academic_year', currentAcademicYear())
       .eq('status', 'active')
       .order('start_time')
     setSchedules(data || [])

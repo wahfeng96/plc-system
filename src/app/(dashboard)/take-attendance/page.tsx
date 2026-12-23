@@ -33,6 +33,7 @@ export default function TakeAttendancePage() {
       .select('*, room:rooms(*)')
       .eq('teacher_id', teacher.id)
       .eq('day_of_week', dayOfWeek)
+      .eq('academic_year', Number(today.slice(0, 4)))
       .eq('status', 'active')
 
     // Get exceptions that affect today:
@@ -68,6 +69,7 @@ export default function TakeAttendancePage() {
         .from('schedules')
         .select('*, room:rooms(*)')
         .in('id', replScheduleIds)
+        .eq('academic_year', Number(today.slice(0, 4)))
       replacementSchedules = replScheds || []
     }
 
@@ -100,7 +102,7 @@ export default function TakeAttendancePage() {
     // Check if class_sessions already exist for today, create if not
     const { data: existingSessions } = await supabase
       .from('class_sessions')
-      .select('*, schedule:schedules(subject), room:rooms(*)')
+      .select('*, schedule:schedules(subject,exam_system,academic_year), room:rooms(*)')
       .eq('teacher_id', teacher.id)
       .eq('date', today)
       .neq('status', 'cancelled')
@@ -127,7 +129,7 @@ export default function TakeAttendancePage() {
         const { data: created } = await supabase
           .from('class_sessions')
           .insert(newSessions)
-          .select('*, schedule:schedules(subject), room:rooms(*)')
+          .select('*, schedule:schedules(subject,exam_system,academic_year), room:rooms(*)')
         setSessions([...validSessions, ...(created || [])])
       } else {
         setSessions(validSessions)
@@ -146,7 +148,7 @@ export default function TakeAttendancePage() {
       const { data: created } = await supabase
         .from('class_sessions')
         .insert(newSessions)
-        .select('*, schedule:schedules(subject), room:rooms(*)')
+        .select('*, schedule:schedules(subject,exam_system,academic_year), room:rooms(*)')
       setSessions(created || [])
     }
 
@@ -164,6 +166,8 @@ export default function TakeAttendancePage() {
       .select('*, student:students(*)')
       .eq('teacher_id', teacher!.id)
       .eq('subject', session.schedule?.subject || '')
+      .eq('exam_system', session.schedule?.exam_system || 'SPM')
+      .eq('academic_year', Number(session.date.slice(0, 4)))
       .eq('status', 'active')
 
     // Get existing attendance

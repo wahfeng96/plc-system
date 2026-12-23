@@ -57,7 +57,7 @@ export default function AttendancePage() {
     if (!selectedSchedule || !filterMonth) return
 
     const schedule = schedules.find(s => s.id === selectedSchedule)
-    if (!schedule) return
+    if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return
 
     setLoading(true)
 
@@ -67,6 +67,8 @@ export default function AttendancePage() {
       .select('*, student:students(*)')
       .eq('teacher_id', schedule.teacher_id)
       .eq('subject', schedule.subject)
+      .eq('exam_system', schedule.exam_system)
+      .eq('academic_year', schedule.academic_year)
       .eq('status', 'active')
       .order('student(name)')
 
@@ -117,7 +119,7 @@ export default function AttendancePage() {
   function getScheduleDates(): string[] {
     if (!selectedSchedule || !filterMonth) return []
     const schedule = schedules.find(s => s.id === selectedSchedule)
-    if (!schedule) return []
+    if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return []
 
     const [year, month] = filterMonth.split('-').map(Number)
     const dates: string[] = []
@@ -208,7 +210,7 @@ export default function AttendancePage() {
   async function toggleAttendance(studentId: string, sessionId: string, date: string) {
     const currentStatus = attendanceMap[studentId]?.[sessionId]
     const schedule = schedules.find(s => s.id === selectedSchedule)
-    if (!schedule) return
+    if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return
 
     // Cycle: none → present → absent → none
     let newStatus: 'present' | 'absent' | null = null
@@ -312,18 +314,18 @@ export default function AttendancePage() {
 
   async function assignStudent(studentId: string) {
     const schedule = schedules.find(s => s.id === selectedSchedule)
-    if (!schedule) return
+    if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return
     setAddingStudent(studentId)
 
     const { error } = await supabase.from('student_subjects').insert({
       student_id: studentId,
       teacher_id: schedule.teacher_id,
       subject: schedule.subject,
-      exam_system: 'SPM',
+      exam_system: schedule.exam_system,
       tuition_fee: 0,
-      academic_year: new Date().getFullYear(),
+      academic_year: schedule.academic_year,
       registered_by_admin: true,
-      commission_start: new Date().toISOString().split('T')[0],
+      commission_start: `${filterMonth}-01`,
     })
 
     if (error) {
@@ -337,14 +339,16 @@ export default function AttendancePage() {
 
   async function removeStudent(studentId: string) {
     const schedule = schedules.find(s => s.id === selectedSchedule)
-    if (!schedule) return
+    if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return
     if (!confirm('Remove this student from this class?')) return
 
     await supabase.from('student_subjects')
-      .delete()
+      .update({ status: 'dropped' })
       .eq('student_id', studentId)
       .eq('teacher_id', schedule.teacher_id)
       .eq('subject', schedule.subject)
+      .eq('exam_system', schedule.exam_system)
+      .eq('academic_year', schedule.academic_year)
 
     await loadGrid()
   }
@@ -368,7 +372,7 @@ export default function AttendancePage() {
             className="h-9 rounded-lg border border-input bg-white px-3 text-sm min-w-[200px]"
           >
             <option value="">Select a class...</option>
-            {schedules.map(s => (
+            {schedules.filter(s => s.academic_year === Number(filterMonth.slice(0, 4))).map(s => (
               <option key={s.id} value={s.id}>
                 {s.subject} — {DAYS[s.day_of_week]} {s.start_time}-{s.end_time} ({s.room?.name})
               </option>
@@ -380,7 +384,7 @@ export default function AttendancePage() {
           <Input
             type="month"
             value={filterMonth}
-            onChange={e => setFilterMonth(e.target.value)}
+            onChange={e => { setFilterMonth(e.target.value); setSelectedSchedule(''); setStudents([]) }}
             className="w-40 h-9"
           />
         </div>

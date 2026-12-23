@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { academicYears, currentAcademicYear } from '@/lib/academic-year'
 import { useAuth } from '@/lib/auth-context'
 import type { Schedule, Student, Teacher } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -38,7 +39,7 @@ export default function TuitionFeesPage() {
 
   const [schedules, setSchedules] = useState<(Schedule & { room?: { name: string }, teacher?: Teacher })[]>([])
   const [selectedSchedule, setSelectedSchedule] = useState('')
-  const [filterYear, setFilterYear] = useState(() => new Date().getFullYear())
+  const [filterYear, setFilterYear] = useState(currentAcademicYear)
   const [students, setStudents] = useState<Student[]>([])
   const [payments, setPayments] = useState<PaymentRecord[]>([])
   const [monthlyFees, setMonthlyFees] = useState<Record<string, number>>({}) // { '2026-01': 100, ... }
@@ -65,7 +66,7 @@ export default function TuitionFeesPage() {
   const loadGrid = useCallback(async () => {
     if (!selectedSchedule) return
     const schedule = schedules.find(s => s.id === selectedSchedule)
-    if (!schedule) return
+    if (!schedule || schedule.academic_year !== filterYear) return
 
     setLoading(true)
 
@@ -75,6 +76,8 @@ export default function TuitionFeesPage() {
       .select('*, student:students(*)')
       .eq('teacher_id', schedule.teacher_id)
       .eq('subject', schedule.subject)
+      .eq('exam_system', schedule.exam_system)
+      .eq('academic_year', schedule.academic_year)
       .eq('status', 'active')
       .order('student(name)')
 
@@ -128,7 +131,7 @@ export default function TuitionFeesPage() {
   // For 'stopped': cascade to all following months
   async function cyclePayment(studentId: string, monthKey: string) {
     const schedule = schedules.find(s => s.id === selectedSchedule)
-    if (!schedule) return
+    if (!schedule || schedule.academic_year !== filterYear) return
 
     const existing = getPayment(studentId, monthKey)
     const col = ALL_COLUMNS.find(c => monthKey.endsWith(`-${c.key}`))
@@ -298,7 +301,7 @@ export default function TuitionFeesPage() {
             className="h-9 rounded-lg border border-input bg-white px-3 text-sm min-w-[200px]"
           >
             <option value="">Select a class...</option>
-            {schedules.map(s => (
+            {schedules.filter(s => s.academic_year === filterYear).map(s => (
               <option key={s.id} value={s.id}>
                 {s.subject} — {DAYS[s.day_of_week]} {s.start_time}-{s.end_time} {s.room?.name ? `(${s.room.name})` : ''}
               </option>
@@ -309,10 +312,10 @@ export default function TuitionFeesPage() {
           <Label className="text-xs text-gray-500">Year</Label>
           <select
             value={filterYear}
-            onChange={e => setFilterYear(Number(e.target.value))}
+            onChange={e => { setFilterYear(Number(e.target.value)); setSelectedSchedule(''); setStudents([]) }}
             className="h-9 rounded-lg border border-input bg-white px-3 text-sm w-24"
           >
-            {[2025, 2026, 2027].map(y => (
+            {academicYears(schedules.map(s => s.academic_year)).map(y => (
               <option key={y} value={y}>{y}</option>
             ))}
           </select>

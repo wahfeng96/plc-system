@@ -4,7 +4,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import type { Student, Teacher, StudentSubject, ClassType } from '@/lib/types'
-import { SUBJECTS, FORM_LEVELS } from '@/lib/types'
+import { academicYears, currentAcademicYear } from '@/lib/academic-year'
+import { FORM_LEVELS } from '@/lib/types'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,6 +17,7 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/comp
 import { Plus, Search, Eye, X, Trash2, ToggleLeft, ToggleRight, Pencil } from 'lucide-react'
 
 interface SubjectEntry {
+  id?: string
   teacher_id: string
   subject: string
   exam_system: string
@@ -33,6 +35,7 @@ export default function StudentsPage() {
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [year, setYear] = useState(currentAcademicYear)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [detailStudent, setDetailStudent] = useState<Student | null>(null)
   const [detailSubjects, setDetailSubjects] = useState<(StudentSubject & { teacher?: Teacher })[]>([])
@@ -66,6 +69,7 @@ export default function StudentsPage() {
         .from('student_subjects')
         .select('student_id')
         .eq('teacher_id', teacher.id)
+        .eq('academic_year', year)
         .eq('status', 'active')
       const studentIds = Array.from(new Set((subs || []).map(s => s.student_id)))
       if (studentIds.length > 0) {
@@ -80,7 +84,7 @@ export default function StudentsPage() {
     }
 
     setLoading(false)
-  }, [supabase, role, teacher])
+  }, [supabase, role, teacher, year])
 
   useEffect(() => { load() }, [load])
 
@@ -89,16 +93,19 @@ export default function StudentsPage() {
     return 100 + (count - 1) * 50
   }
 
+  const yearClasses = classTypes.filter(c => c.academic_year === year)
+  const yearEnrollments = allStudentSubjects.filter(s => s.academic_year === year)
+
   function addSubject() {
-    const first = classTypes[0]
+    const first = yearClasses[0]
     setSubjects(s => [...s, {
-      teacher_id: '', subject: first?.name || SUBJECTS[0], exam_system: first?.exam_system || 'SPM',
+      teacher_id: '', subject: first?.name || '', exam_system: first?.exam_system || 'SPM',
       tuition_fee: 0, registered_by_admin: true,
     }])
   }
 
   function selectClassType(index: number, classTypeId: string) {
-    const ct = classTypes.find(c => c.id === classTypeId)
+    const ct = yearClasses.find(c => c.id === classTypeId)
     if (!ct) return
     setSubjects(s => s.map((sub, i) => i === index ? {
       ...sub,
@@ -126,12 +133,15 @@ export default function StudentsPage() {
       registered_by: student.registered_by,
     })
     // Load existing subjects
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('student_subjects')
       .select('*')
       .eq('student_id', student.id)
+      .eq('academic_year', year)
       .eq('status', 'active')
+    if (error) { alert(`Cannot load enrollments: ${error.message}`); return }
     setSubjects((data || []).map(s => ({
+      id: s.id,
       teacher_id: s.teacher_id,
       subject: s.subject,
       exam_system: s.exam_system,
@@ -142,6 +152,12 @@ export default function StudentsPage() {
   }
 
   async function handleSave() {
+    if (subjects.some(s => !s.teacher_id || !yearClasses.some(c => c.name === s.subject && c.exam_system === s.exam_system))) {
+      alert(`Select a teacher and a ${year} class for every enrollment.`); return
+    }
+    if (new Set(subjects.map(s => JSON.stringify([s.teacher_id, s.subject, s.exam_system]))).size !== subjects.length) {
+      alert('Duplicate class enrollment.'); return
+    }
     setSaving(true)
 
     // Duplicate name check (case-insensitive) — skip if editing the same student
@@ -155,61 +171,14 @@ export default function StudentsPage() {
       return
     }
 
-    if (editStudent) {
-      // Update existing student
-      const { error } = await supabase.from('students').update({
-        name: form.name,
-        phone: form.phone || null,
-        parent_name: form.parent_name,
-        parent_phone: form.parent_phone,
-        form_level: form.form_level,
-        registered_by: form.registered_by,
-      }).eq('id', editStudent.id)
-
-      if (error) { alert(`Error: ${error.message}`); setSaving(false); return }
-
-      // Replace subjects: delete old, insert new
-      await supabase.from('student_subjects').delete().eq('student_id', editStudent.id)
-      if (subjects.length > 0) {
-        const year = new Date().getFullYear()
-        await supabase.from('student_subjects').insert(
-          subjects.filter(s => s.teacher_id).map(s => ({
-            student_id: editStudent.id,
-            teacher_id: s.teacher_id,
-            subject: s.subject,
-            exam_system: s.exam_system,
-            tuition_fee: s.tuition_fee,
-            academic_year: year,
-            registered_by_admin: s.registered_by_admin,
-            commission_start: new Date().toISOString().split('T')[0],
-          }))
-        )
-      }
-    } else {
-      // Create new student
-      const { data: student, error } = await supabase.from('students').insert({
-        ...form,
-        registration_date: new Date().toISOString().split('T')[0],
-      }).select().single()
-
-      if (error) { alert(`Error: ${error.message}`); setSaving(false); return }
-
-      if (student && subjects.length > 0) {
-        const year = new Date().getFullYear()
-        await supabase.from('student_subjects').insert(
-          subjects.filter(s => s.teacher_id).map(s => ({
-            student_id: student.id,
-            teacher_id: s.teacher_id,
-            subject: s.subject,
-            exam_system: s.exam_system,
-            tuition_fee: s.tuition_fee,
-            academic_year: year,
-            registered_by_admin: s.registered_by_admin,
-            commission_start: new Date().toISOString().split('T')[0],
-          }))
-        )
-      }
-    }
+    // Database transaction updates the student and only this year's enrollments.
+    const { error } = await supabase.rpc('save_student_academic_year', {
+      p_student_id: editStudent?.id || null,
+      p_year: year,
+      p_student: { ...form, name: trimmedName, phone: form.phone || null },
+      p_subjects: subjects,
+    })
+    if (error) { alert(`Error: ${error.message}`); setSaving(false); return }
 
     setSaving(false)
     setDialogOpen(false)
@@ -225,6 +194,7 @@ export default function StudentsPage() {
       .from('student_subjects')
       .select('*, teacher:teachers(*)')
       .eq('student_id', student.id)
+      .eq('academic_year', year)
       .order('created_at')
     setDetailSubjects(data || [])
   }
@@ -249,13 +219,14 @@ export default function StudentsPage() {
     load()
   }
 
-  const uniqueSubjects = Array.from(new Set(classTypes.map(ct => ct.name)))
+  const uniqueSubjects = Array.from(new Set(yearClasses.map(ct => ct.name)))
 
   const filtered = students.filter(s => {
     const matchesSearch = s.name.toLowerCase().includes(search.toLowerCase()) ||
       s.parent_name.toLowerCase().includes(search.toLowerCase())
-    const matchesForm = !formFilter || s.form_level === formFilter
-    const matchesSubject = !subjectFilter || allStudentSubjects.some(
+    const enrolledClasses = yearEnrollments.filter(ss => ss.student_id === s.id).map(ss => yearClasses.find(c => c.name === ss.subject && c.exam_system === ss.exam_system)).filter(Boolean)
+    const matchesForm = !formFilter || (enrolledClasses.length ? enrolledClasses.some(c => c?.form_level === formFilter) : s.form_level === formFilter)
+    const matchesSubject = !subjectFilter || yearEnrollments.some(
       ss => ss.student_id === s.id && ss.subject === subjectFilter
     )
     return matchesSearch && matchesForm && matchesSubject
@@ -280,7 +251,10 @@ export default function StudentsPage() {
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <Input placeholder="Search students..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <select aria-label="Academic year" value={year} onChange={e => { setYear(Number(e.target.value)); setSubjectFilter('') }} className="h-8 rounded-lg border border-input px-2 text-sm">
+              {academicYears(classTypes.map(c => c.academic_year)).map(y => <option key={y}>{y}</option>)}
+            </select>
             <select
               value={formFilter}
               onChange={e => setFormFilter(e.target.value)}
@@ -325,7 +299,7 @@ export default function StudentsPage() {
                           <div className="text-xs">
                             <div className="font-semibold mb-1">Enrolled Subjects:</div>
                             {(() => {
-                              const subs = allStudentSubjects.filter(ss => ss.student_id === s.id)
+                              const subs = yearEnrollments.filter(ss => ss.student_id === s.id)
                               if (subs.length === 0) return <div>No subjects enrolled</div>
                               return subs.map(ss => {
                                 const t = teachers.find(tc => tc.id === ss.teacher_id)
@@ -337,7 +311,7 @@ export default function StudentsPage() {
                       </Tooltip>
                     </div>
                   </TableCell>
-                  <TableCell className="hidden md:table-cell">{s.form_level}</TableCell>
+                  <TableCell className="hidden md:table-cell">{Array.from(new Set(yearEnrollments.filter(ss => ss.student_id === s.id).map(ss => yearClasses.find(c => c.name === ss.subject && c.exam_system === ss.exam_system)?.form_level).filter(Boolean))).join(', ') || s.form_level}</TableCell>
                   <TableCell className="hidden md:table-cell">{s.parent_name}</TableCell>
                   <TableCell className="hidden md:table-cell">
                     <Badge variant={s.registered_by === 'admin' ? 'default' : 'secondary'}>{s.registered_by}</Badge>
@@ -348,7 +322,7 @@ export default function StudentsPage() {
                   <TableCell>
                     <div className="flex items-center gap-1">
                       {role === 'admin' && (
-                        <Button variant="ghost" size="icon-sm" onClick={() => openEdit(s)} title="Edit">
+                        <Button variant="ghost" size="icon-sm" onClick={() => openEdit(s)} title={`Assign ${year} classes / Edit`}>
                           <Pencil className="h-4 w-4 text-blue-500" />
                         </Button>
                       )}
@@ -393,7 +367,7 @@ export default function StudentsPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editStudent ? 'Edit Student' : 'Register New Student'}</DialogTitle>
+            <DialogTitle>{editStudent ? 'Edit Student / Assign Classes' : 'Register New Student'} — {year}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -438,23 +412,24 @@ export default function StudentsPage() {
 
             <div className="border-t pt-4">
               <div className="flex items-center justify-between mb-3">
-                <Label>Subjects</Label>
-                <Button variant="outline" size="sm" onClick={addSubject}>
-                  <Plus className="h-3 w-3 mr-1" /> Add Subject
+                <Label>{year} Classes</Label>
+                <Button variant="outline" size="sm" onClick={addSubject} disabled={yearClasses.length === 0}>
+                  <Plus className="h-3 w-3 mr-1" /> Assign Class
                 </Button>
               </div>
 
+              {yearClasses.length === 0 && <p className="text-sm text-gray-500">Create {year} classes on the Classes page first.</p>}
               {subjects.map((sub, i) => (
                 <div key={i} className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2 p-3 bg-gray-50 rounded-lg">
                   <select
-                    value={classTypes.find(ct => ct.name === sub.subject)?.id || ''}
+                    value={yearClasses.find(ct => ct.name === sub.subject && ct.exam_system === sub.exam_system)?.id || ''}
                     onChange={e => selectClassType(i, e.target.value)}
                     className="h-8 rounded-lg border border-input bg-white px-2 text-sm col-span-2 md:col-span-1"
                   >
                     <option value="">Select class</option>
-                    {classTypes.map(ct => <option key={ct.id} value={ct.id}>{ct.name}</option>)}
+                    {yearClasses.map(ct => <option key={ct.id} value={ct.id}>{ct.name}</option>)}
                     {/* Fallback: show current subject if not in classTypes */}
-                    {!classTypes.find(ct => ct.name === sub.subject) && sub.subject && (
+                    {!yearClasses.find(ct => ct.name === sub.subject && ct.exam_system === sub.exam_system) && sub.subject && (
                       <option value="" disabled>({sub.subject} — legacy)</option>
                     )}
                   </select>
@@ -527,7 +502,7 @@ export default function StudentsPage() {
               </div>
 
               <div>
-                <Label className="mb-2">Enrolled Subjects</Label>
+                <Label className="mb-2">{year} Enrolled Classes</Label>
                 {detailSubjects.length === 0 ? (
                   <p className="text-sm text-gray-500">No subjects enrolled</p>
                 ) : (

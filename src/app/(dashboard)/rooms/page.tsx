@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import type { Room } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -29,7 +30,7 @@ export default function RoomsPage() {
   const load = useCallback(async () => {
     const [roomsRes, schedulesRes] = await Promise.all([
       supabase.from('rooms').select('*').order('name'),
-      supabase.from('schedules').select('room_id').eq('status', 'active'),
+      supabase.from('schedules').select('room_id').eq('academic_year', currentAcademicYear()).eq('status', 'active'),
     ])
 
     const schedules = schedulesRes.data || []

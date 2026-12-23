@@ -76,6 +76,7 @@ export default function HeadcountRentalPage() {
     const { data: ssData } = await supabase
       .from('student_subjects')
       .select('teacher_id, student_id')
+      .eq('academic_year', filterYear)
       .eq('status', 'active')
 
     const studentCounts: Record<string, Set<string>> = {}
@@ -107,6 +108,7 @@ export default function HeadcountRentalPage() {
     const { data: schedData } = await supabase
       .from('schedules')
       .select('teacher_id, start_time, end_time, day_of_week')
+      .eq('academic_year', filterYear)
       .eq('status', 'active')
 
     const scheduledHours: Record<string, number> = {}
