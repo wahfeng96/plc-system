@@ -210,6 +210,7 @@ export default function TimetablePage() {
 
   async function handleSaveException() {
     if (!exSchedule) return
+    if (exAction === 'replace' && Number(replDate.slice(0, 4)) !== exSchedule.academic_year) { alert('Replacement date must be in the same academic year.'); return }
     setExSaving(true)
 
     const record: Record<string, unknown> = {

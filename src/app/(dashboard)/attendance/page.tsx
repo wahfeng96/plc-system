@@ -342,13 +342,15 @@ export default function AttendancePage() {
     if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return
     if (!confirm('Remove this student from this class?')) return
 
-    await supabase.from('student_subjects')
-      .update({ status: 'dropped' })
+    const { error } = await supabase.from('student_subjects')
+      .update({ status: 'dropped', commission_end: `${filterMonth}-01` })
       .eq('student_id', studentId)
       .eq('teacher_id', schedule.teacher_id)
       .eq('subject', schedule.subject)
       .eq('exam_system', schedule.exam_system)
       .eq('academic_year', schedule.academic_year)
+      .eq('status', 'active')
+    if (error) { alert(error.message); return }
 
     await loadGrid()
   }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { academicYears, currentAcademicYear } from '@/lib/academic-year'
 import { useAuth } from '@/lib/auth-context'
 import type { Teacher } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -33,7 +34,7 @@ export default function HeadcountRentalPage() {
   const supabase = supabaseRef.current
 
   const now = new Date()
-  const [filterYear, setFilterYear] = useState(now.getFullYear())
+  const [filterYear, setFilterYear] = useState(currentAcademicYear)
   const [filterMonth, setFilterMonth] = useState(now.getMonth()) // 0-indexed
   const [teachers, setTeachers] = useState<TeacherRow[]>([])
   const [overrides, setOverrides] = useState<OverrideRecord[]>([])
@@ -239,7 +240,7 @@ export default function HeadcountRentalPage() {
             onChange={e => setFilterYear(Number(e.target.value))}
             className="h-9 rounded-lg border border-input bg-white px-3 text-sm w-24"
           >
-            {[2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
+            {academicYears().map(y => <option key={y} value={y}>{y}</option>)}
           </select>
         </div>
       </div>
