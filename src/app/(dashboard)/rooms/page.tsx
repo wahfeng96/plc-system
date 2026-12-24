@@ -1,7 +1,8 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
-import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import type { Room } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -17,6 +18,7 @@ interface RoomWithUtilization extends Room {
 }
 
 export default function RoomsPage() {
+  const { year } = useAcademicYear()
   const [rooms, setRooms] = useState<RoomWithUtilization[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -30,7 +32,7 @@ export default function RoomsPage() {
   const load = useCallback(async () => {
     const [roomsRes, schedulesRes] = await Promise.all([
       supabase.from('rooms').select('*').order('name'),
-      supabase.from('schedules').select('room_id').eq('academic_year', currentAcademicYear()).eq('status', 'active'),
+      supabase.from('schedules').select('room_id').eq('academic_year', year).eq('status', 'active'),
     ])
 
     const schedules = schedulesRes.data || []
@@ -46,7 +48,7 @@ export default function RoomsPage() {
 
     setRooms(enriched)
     setLoading(false)
-  }, [supabase])
+  }, [supabase, year])
 
   useEffect(() => { load() }, [load])
 

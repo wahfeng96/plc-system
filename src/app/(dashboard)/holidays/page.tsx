@@ -1,5 +1,8 @@
 'use client'
 
+import { academicYearDate } from '@/lib/academic-year'
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { ScheduleException } from '@/lib/types'
@@ -20,7 +23,7 @@ const EXCEPTION_TYPES = [
 ]
 
 const emptyForm = {
-  date: new Date().toISOString().split('T')[0],
+  date: '',
   type: 'holiday' as string,
   title: '',
   affects: 'all' as string,
@@ -28,6 +31,7 @@ const emptyForm = {
 }
 
 export default function HolidaysPage() {
+  const { year } = useAcademicYear()
   const [exceptions, setExceptions] = useState<ScheduleException[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -42,16 +46,17 @@ export default function HolidaysPage() {
     const { data } = await supabase
       .from('schedule_exceptions')
       .select('*')
+      .gte('date', `${year}-01-01`).lt('date', `${year+1}-01-01`)
       .order('date', { ascending: false })
     setExceptions(data || [])
     setLoading(false)
-  }, [supabase])
+  }, [supabase, year])
 
   useEffect(() => { load() }, [load])
 
   function openCreate() {
     setEditing(null)
-    setForm(emptyForm)
+    setForm({ ...emptyForm, date: academicYearDate(year) })
     setDialogOpen(true)
   }
 
@@ -68,6 +73,7 @@ export default function HolidaysPage() {
   }
 
   async function handleSave() {
+    if (!form.date.startsWith(`${year}-`)) { alert(`Choose a date in ${year}.`); return }
     setSaving(true)
     const payload = {
       date: form.date,
@@ -85,7 +91,7 @@ export default function HolidaysPage() {
 
     setSaving(false)
     setDialogOpen(false)
-    setForm(emptyForm)
+    setForm({ ...emptyForm, date: academicYearDate(year) })
     setEditing(null)
     load()
   }
@@ -185,7 +191,7 @@ export default function HolidaysPage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label>Date</Label>
-                <Input type="date" value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} />
+                <Input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={form.date} onChange={e => setForm(f => ({ ...f, date: e.target.value }))} />
               </div>
               <div className="space-y-1">
                 <Label>Type</Label>

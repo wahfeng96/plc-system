@@ -1,5 +1,8 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
+import { academicYears } from '@/lib/academic-year'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -8,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { LogOut } from 'lucide-react'
 
 export function DashboardHeader() {
+  const { year, setYear } = useAcademicYear()
   const { role } = useAuth()
   const router = useRouter()
   const supabase = createClient()
@@ -19,12 +23,17 @@ export function DashboardHeader() {
   }
 
   return (
-    <header className="h-16 border-b bg-white flex items-center justify-between px-4 md:px-6">
+    <header className="min-h-16 border-b bg-white flex flex-wrap gap-x-3 items-center justify-between px-4 py-2 md:px-6">
       <div className="flex items-center gap-2 md:hidden">
         <Image src="/plc-logo.jpg" alt="PLC Logo" width={32} height={32} className="rounded-full" />
         <h2 className="text-lg font-semibold text-blue-600">PLC System</h2>
       </div>
-      <div className="hidden md:block" />
+      <label className="flex items-center gap-2 text-sm font-medium">
+        Academic Year
+        <select value={year} onChange={e => setYear(Number(e.target.value))} className="h-9 rounded border bg-white px-2">
+          {academicYears().map(y => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </label>
       <div className="flex items-center gap-3">
         <span className="text-sm text-gray-500 capitalize">{role}</span>
         <Button variant="ghost" size="sm" onClick={handleLogout}>

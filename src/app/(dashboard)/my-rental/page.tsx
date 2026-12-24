@@ -1,5 +1,8 @@
 'use client'
 
+import { academicYearDate, nextCalendarMonth } from '@/lib/academic-year'
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
@@ -12,14 +15,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Receipt, DollarSign, Calendar } from 'lucide-react'
 
 export default function MyRentalPage() {
+  const { year } = useAcademicYear()
   const { teacher } = useAuth()
   const [sessions, setSessions] = useState<(ClassSession & { room?: Room; schedule?: { subject: string } })[]>([])
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
-  const [month, setMonth] = useState(() => {
-    const d = new Date()
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
+  const [month, setMonth] = useState(() => academicYearDate(year).slice(0, 7))
   const supabase = createClient()
 
   const load = useCallback(async () => {
@@ -31,7 +32,7 @@ export default function MyRentalPage() {
         .select('*, room:rooms(*), schedule:schedules(subject)')
         .eq('teacher_id', teacher.id)
         .gte('date', `${month}-01`)
-        .lte('date', `${month}-31`)
+        .lt('date', `${nextCalendarMonth(month)}-01`)
         .neq('status', 'cancelled')
         .order('date'),
       supabase
@@ -60,7 +61,7 @@ export default function MyRentalPage() {
 
       <div className="mb-4">
         <Label className="text-xs text-gray-500">Month</Label>
-        <Input type="month" value={month} onChange={e => setMonth(e.target.value)} className="w-48" />
+        <Input type="month" min={`${year}-01`} max={`${year}-12`} value={month} onChange={e => e.target.value.startsWith(`${year}-`) && setMonth(e.target.value)} className="w-48" />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">

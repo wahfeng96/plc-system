@@ -1,8 +1,10 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { academicYears, currentAcademicYear } from '@/lib/academic-year'
+
 import { useAuth } from '@/lib/auth-context'
 import type { Schedule, Student, Teacher } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -39,7 +41,7 @@ export default function TuitionFeesPage() {
 
   const [schedules, setSchedules] = useState<(Schedule & { room?: { name: string }, teacher?: Teacher })[]>([])
   const [selectedSchedule, setSelectedSchedule] = useState('')
-  const [filterYear, setFilterYear] = useState(currentAcademicYear)
+  const { year: filterYear } = useAcademicYear()
   const [students, setStudents] = useState<Student[]>([])
   const [payments, setPayments] = useState<PaymentRecord[]>([])
   const [monthlyFees, setMonthlyFees] = useState<Record<string, number>>({}) // { '2026-01': 100, ... }
@@ -51,7 +53,7 @@ export default function TuitionFeesPage() {
   // Load schedules
   useEffect(() => {
     async function loadSchedules() {
-      let query = supabase.from('schedules').select('*, room:rooms(name), teacher:teachers(*)').eq('status', 'active').order('day_of_week')
+      let query = supabase.from('schedules').select('*, room:rooms(name), teacher:teachers(*)').eq('academic_year', filterYear).eq('status', 'active').order('day_of_week')
       if (role === 'teacher' && teacher) {
         query = query.eq('teacher_id', teacher.id)
       }
@@ -60,7 +62,7 @@ export default function TuitionFeesPage() {
       setLoading(false)
     }
     loadSchedules()
-  }, [role, teacher])
+  }, [supabase, role, teacher, filterYear])
 
   // Load grid data when schedule + year selected
   const loadGrid = useCallback(async () => {
@@ -118,7 +120,7 @@ export default function TuitionFeesPage() {
     }
 
     setLoading(false)
-  }, [selectedSchedule, filterYear, schedules])
+  }, [supabase, selectedSchedule, filterYear, schedules])
 
   useEffect(() => { loadGrid() }, [loadGrid])
 
@@ -305,18 +307,6 @@ export default function TuitionFeesPage() {
               <option key={s.id} value={s.id}>
                 {s.subject} — {DAYS[s.day_of_week]} {s.start_time}-{s.end_time} {s.room?.name ? `(${s.room.name})` : ''}
               </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs text-gray-500">Year</Label>
-          <select
-            value={filterYear}
-            onChange={e => { setFilterYear(Number(e.target.value)); setSelectedSchedule(''); setStudents([]) }}
-            className="h-9 rounded-lg border border-input bg-white px-3 text-sm w-24"
-          >
-            {academicYears(schedules.map(s => s.academic_year)).map(y => (
-              <option key={y} value={y}>{y}</option>
             ))}
           </select>
         </div>

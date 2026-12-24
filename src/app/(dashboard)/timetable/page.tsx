@@ -1,5 +1,8 @@
 'use client'
 
+import { academicYearDate, localCalendarDate } from '@/lib/academic-year'
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Schedule, Teacher, Room, ScheduleException, ClassType } from '@/lib/types'
@@ -55,14 +58,16 @@ function toDateStr(d: Date) {
 }
 
 export default function TimetablePage() {
+  const { year } = useAcademicYear()
   const [schedules, setSchedules] = useState<(Schedule & { teacher?: Teacher; room?: Room })[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [exceptions, setExceptions] = useState<ScheduleException[]>([])
   const [classTypes, setClassTypes] = useState<ClassType[]>([])
   const [loading, setLoading] = useState(true)
-  const [weekBase, setWeekBase] = useState(new Date())
-  const [selectedDay, setSelectedDay] = useState(new Date().getDay())
+  const anchor = academicYearDate(year)
+  const [weekBase, setWeekBase] = useState(() => localCalendarDate(anchor))
+  const [selectedDay, setSelectedDay] = useState(() => localCalendarDate(anchor).getDay())
   const weekDates = getWeekDates(weekBase)
   const selectedDateStr = toDateStr(weekDates[selectedDay])
 
@@ -101,13 +106,13 @@ export default function TimetablePage() {
     const weekEnd = toDateStr(getWeekDates(weekBase)[6])
 
     const [schedulesRes, roomsRes, teachersRes, exRes, ctRes] = await Promise.all([
-      supabase.from('schedules').select('*, teacher:teachers(*), room:rooms(*)').eq('status', 'active'),
+      supabase.from('schedules').select('*, teacher:teachers(*), room:rooms(*)').eq('academic_year', year).eq('status', 'active'),
       supabase.from('rooms').select('*').eq('status', 'active').order('name'),
       supabase.from('teachers').select('*').eq('status', 'active').order('name'),
       supabase.from('schedule_exceptions').select('*')
         .or(`date.gte.${weekStart},replacement_date.gte.${weekStart}`)
         .or(`date.lte.${weekEnd},replacement_date.lte.${weekEnd}`),
-      supabase.from('class_types').select('*').eq('status', 'active').order('name'),
+      supabase.from('class_types').select('*').eq('academic_year', year).eq('status', 'active').order('name'),
     ])
     setSchedules(schedulesRes.data || [])
     setRooms(roomsRes.data || [])
@@ -115,7 +120,7 @@ export default function TimetablePage() {
     setExceptions(exRes.data || [])
     setClassTypes(ctRes.data || [])
     setLoading(false)
-  }, [supabase, weekBase])
+  }, [supabase, weekBase, year])
 
   useEffect(() => { load() }, [load])
 
@@ -257,7 +262,7 @@ export default function TimetablePage() {
     if (form.start_time >= form.end_time) { alert('End time must be after start time.'); return }
 
     if (!classTypes.some(c => c.academic_year === form.academic_year && c.name === form.subject && c.exam_system === form.exam_system) && !(editSchedule && editSchedule.subject === form.subject && editSchedule.exam_system === form.exam_system)) { alert('Select a class for this academic year.'); return }
-    if (Number(form.effective_from.slice(0, 4)) !== form.academic_year) { alert('Effective date must be within the class year.'); return }
+    if (form.academic_year !== year || !form.effective_from.startsWith(`${year}-`)) { alert('Effective date must be within the class year.'); return }
     setSaving(true)
     const conflicts = schedules.filter(s =>
       s.academic_year === form.academic_year && s.room_id === form.room_id && s.day_of_week === form.day_of_week &&
@@ -292,6 +297,21 @@ export default function TimetablePage() {
     load()
   }
 
+  function goToDate(value: string) {
+    if (!value.startsWith(`${year}-`)) return
+    const date = localCalendarDate(value)
+    setWeekBase(date)
+    setSelectedDay(date.getDay())
+  }
+
+  function moveWeek(delta: number) {
+    const date = new Date(weekDates[selectedDay])
+    date.setDate(date.getDate() + delta * 7)
+    const week = getWeekDates(date)
+    const validDay = week[selectedDay].getFullYear() === year ? week[selectedDay] : week.find(d => d.getFullYear() === year)
+    if (validDay) goToDate(toDateStr(validDay))
+  }
+
   const displayTimes = TIME_SLOTS.filter(t => parseInt(t) >= 8 && parseInt(t) <= 20)
 
   if (loading) return <div className="flex items-center justify-center py-12 text-gray-500">Loading...</div>
@@ -307,15 +327,16 @@ export default function TimetablePage() {
 
       {/* Week navigator */}
       <div className="flex items-center gap-2 mb-2">
-        <button onClick={() => { const d = new Date(weekBase); d.setDate(d.getDate() - 7); setWeekBase(d) }}
+        <button onClick={() => moveWeek(-1)}
           className="px-2 py-1 rounded border text-gray-500 hover:bg-gray-50 text-lg font-bold">‹</button>
         <span className="text-sm font-medium text-gray-600">
           {fmtDate(weekDates[0])} — {fmtDate(weekDates[6])}
         </span>
-        <button onClick={() => { const d = new Date(weekBase); d.setDate(d.getDate() + 7); setWeekBase(d) }}
+        <button onClick={() => moveWeek(1)}
           className="px-2 py-1 rounded border text-gray-500 hover:bg-gray-50 text-lg font-bold">›</button>
-        <button onClick={() => { setWeekBase(new Date()); setSelectedDay(new Date().getDay()) }}
-          className="px-2 py-1 rounded border text-xs text-blue-600 hover:bg-blue-50 ml-1">Today</button>
+        <button onClick={() => goToDate(anchor)}
+          className="px-2 py-1 rounded border text-xs text-blue-600 hover:bg-blue-50 ml-1">{anchor.endsWith("-01-01") ? "Start of year" : "Today"}</button>
+        <Input aria-label="Jump to date" className="w-36" type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={selectedDateStr} onChange={e => goToDate(e.target.value)} />
       </div>
 
       {/* Day selector */}
@@ -323,7 +344,7 @@ export default function TimetablePage() {
         {DAYS.map((day, i) => {
           const isToday = weekDates[i].toDateString() === new Date().toDateString()
           return (
-            <button key={day} onClick={() => setSelectedDay(i)}
+            <button key={day} disabled={weekDates[i].getFullYear() !== year} onClick={() => setSelectedDay(i)}
               className={`px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors flex flex-col items-center min-w-[70px] ${
                 selectedDay === i ? 'bg-blue-600 text-white'
                   : isToday ? 'bg-blue-50 text-blue-600 border-2 border-blue-300'
@@ -481,7 +502,7 @@ export default function TimetablePage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs">New Date</Label>
-                      <Input type="date" value={replDate} onChange={e => setReplDate(e.target.value)} />
+                      <Input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={replDate} onChange={e => setReplDate(e.target.value)} />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs">Room</Label>
@@ -604,7 +625,7 @@ export default function TimetablePage() {
                 </div>
                 <div className="space-y-1">
                   <Label>Effective From</Label>
-                  <Input type="date" value={form.effective_from} onChange={e => setForm(f => ({ ...f, effective_from: e.target.value }))} />
+                  <Input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={form.effective_from} onChange={e => setForm(f => ({ ...f, effective_from: e.target.value }))} />
                 </div>
               </div>
               <DialogFooter>

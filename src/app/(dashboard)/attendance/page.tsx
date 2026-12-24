@@ -1,9 +1,11 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
-import { academicYears } from '@/lib/academic-year'
+import { academicYearDate } from '@/lib/academic-year'
 import type { Schedule, Student, ClassSession, Attendance, ScheduleException } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -15,6 +17,7 @@ import { UserPlus, X } from 'lucide-react'
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, i, 1))))
 
 export default function AttendancePage() {
+  const { year } = useAcademicYear()
   const { role, teacher, userId } = useAuth()
   const supabaseRef = useRef(createClient())
   const supabase = supabaseRef.current
@@ -23,7 +26,7 @@ export default function AttendancePage() {
   const [schedules, setSchedules] = useState<(Schedule & { room?: { name: string } })[]>([])
   const [selectedSchedule, setSelectedSchedule] = useState<string>('')
   const [filterMonth, setFilterMonth] = useState(() => {
-    return new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date())
+    return academicYearDate(year).slice(0, 7)
   })
   const [students, setStudents] = useState<Student[]>([])
   const [sessions, setSessions] = useState<ClassSession[]>([])
@@ -42,7 +45,7 @@ export default function AttendancePage() {
   // Load schedules (teacher sees own, admin sees all)
   useEffect(() => {
     async function loadSchedules() {
-      let query = supabase.from('schedules').select('*, room:rooms(name)').eq('status', 'active').order('day_of_week')
+      let query = supabase.from('schedules').select('*, room:rooms(name)').eq('academic_year', year).eq('status', 'active').order('day_of_week')
       if (role === 'teacher' && teacher) {
         query = query.eq('teacher_id', teacher.id)
       }
@@ -51,7 +54,7 @@ export default function AttendancePage() {
       setLoading(false)
     }
     loadSchedules()
-  }, [role, teacher])
+  }, [supabase, role, teacher, year])
 
   // Load attendance grid when schedule + month selected
   const loadGrid = useCallback(async () => {
@@ -77,7 +80,7 @@ export default function AttendancePage() {
     setStudents(studentList)
 
     // 2. Get class sessions for this schedule in selected month
-    const [year, month] = filterMonth.split('-').map(Number)
+    const month = Number(filterMonth.slice(5))
     const monthStart = `${filterMonth}-01`
     const lastDay = new Date(year, month, 0).getDate()
     const monthEnd = `${filterMonth}-${String(lastDay).padStart(2, '0')}`
@@ -112,7 +115,7 @@ export default function AttendancePage() {
     }
 
     setLoading(false)
-  }, [selectedSchedule, filterMonth, schedules])
+  }, [supabase, year, selectedSchedule, filterMonth, schedules])
 
   useEffect(() => { loadGrid(); setExtraDates([]); setRemovedDates([]) }, [loadGrid])
 
@@ -122,7 +125,7 @@ export default function AttendancePage() {
     const schedule = schedules.find(s => s.id === selectedSchedule)
     if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return []
 
-    const [year, month] = filterMonth.split('-').map(Number)
+    const month = Number(filterMonth.slice(5))
     const dates: string[] = []
     const daysInMonth = new Date(year, month, 0).getDate()
 
@@ -172,7 +175,7 @@ export default function AttendancePage() {
   }
 
   function addDate() {
-    if (!newDate) return
+    if (!newDate.startsWith(`${filterMonth}-`)) return
     if (!extraDates.includes(newDate)) {
       setExtraDates(prev => [...prev, newDate])
       setRemovedDates(prev => prev.filter(d => d !== newDate))
@@ -209,6 +212,7 @@ export default function AttendancePage() {
 
   // Toggle attendance
   async function toggleAttendance(studentId: string, sessionId: string, date: string) {
+    if (!date.startsWith(`${filterMonth}-`)) return
     const currentStatus = attendanceMap[studentId]?.[sessionId]
     const schedule = schedules.find(s => s.id === selectedSchedule)
     if (!schedule || schedule.academic_year !== Number(filterMonth.slice(0, 4))) return
@@ -257,7 +261,7 @@ export default function AttendancePage() {
           .single()
 
         if (error || !newSession) {
-          console.error('Failed to create class session:', error)
+          alert(`Could not create the class session: ${error?.message || 'No session returned'}`)
           setSaving(null)
           return
         }
@@ -267,13 +271,14 @@ export default function AttendancePage() {
     }
 
     if (newStatus) {
-      await supabase.from('attendance').upsert({
+      const { error } = await supabase.from('attendance').upsert({
         class_session_id: actualSessionId,
         student_id: studentId,
         status: newStatus,
         marked_by: userId,
         marked_at: new Date().toISOString(),
       }, { onConflict: 'class_session_id,student_id' })
+      if (error) { alert(`Could not save attendance: ${error.message}`); setSaving(null); return }
 
       setAttendanceMap(prev => ({
         ...prev,
@@ -281,10 +286,11 @@ export default function AttendancePage() {
       }))
     } else {
       // Remove attendance
-      await supabase.from('attendance')
+      const { error } = await supabase.from('attendance')
         .delete()
         .eq('class_session_id', actualSessionId)
         .eq('student_id', studentId)
+      if (error) { alert(`Could not remove attendance: ${error.message}`); setSaving(null); return }
 
       setAttendanceMap(prev => {
         const copy = { ...prev }
@@ -356,7 +362,7 @@ export default function AttendancePage() {
     await loadGrid()
   }
 
-  const [year, month] = filterMonth.split('-')
+  const month = filterMonth.slice(5)
   const yearSchedules = schedules.filter(s => s.academic_year === Number(year))
   function changeMonth(next: string) {
     setFilterMonth(next)
@@ -375,12 +381,6 @@ export default function AttendancePage() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3 mb-5">
-        <div className="space-y-1">
-          <Label htmlFor="attendance-year" className="text-xs text-gray-500">Academic Year</Label>
-          <select id="attendance-year" value={year} onChange={e => changeMonth(`${e.target.value}-01`)} className="block h-9 rounded-lg border border-input bg-white px-3 text-sm">
-            {academicYears(schedules.map(s => s.academic_year)).map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
-        </div>
         <div className="space-y-1">
           <Label htmlFor="attendance-month" className="text-xs text-gray-500">Month</Label>
           <select id="attendance-month" value={month} onChange={e => changeMonth(`${year}-${e.target.value}`)} className="block h-9 rounded-lg border border-input bg-white px-3 text-sm">

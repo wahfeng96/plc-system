@@ -1,7 +1,9 @@
 'use client'
 
+import { academicYearDate, localCalendarDate } from '@/lib/academic-year'
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState } from 'react'
-import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -32,6 +34,7 @@ interface RecentAttendance {
 }
 
 export default function DashboardPage() {
+  const { year } = useAcademicYear()
   const { role, teacher } = useAuth()
   const [stats, setStats] = useState({ students: 0, teachers: 0, classesThisWeek: 0, monthlyRevenue: 0 })
   const [todayClasses, setTodayClasses] = useState<TodayClass[]>([])
@@ -39,28 +42,32 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const supabase = createClient()
 
+  const date = academicYearDate(year)
+  const day = localCalendarDate(date).getDay()
+
   useEffect(() => {
     async function load() {
-      const today = new Date()
-      const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`
-      const todayDayOfWeek = today.getDay()
+      const today = localCalendarDate(date)
+      const currentMonth = date.slice(0, 7)
+
 
       if (role === 'admin') {
         const [studentsRes, teachersRes, sessionsRes, invoicesRes, schedulesRes, attendanceRes] = await Promise.all([
-          supabase.from('students').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+          supabase.from('student_subjects').select('student_id, student:students!inner(status)').eq('academic_year', year).eq('status', 'active').eq('student.status', 'active'),
           supabase.from('teachers').select('id', { count: 'exact', head: true }).eq('status', 'active'),
           supabase.from('class_sessions').select('id', { count: 'exact', head: true })
-            .gte('date', getMonday(today).toISOString().split('T')[0])
-            .lte('date', getSunday(today).toISOString().split('T')[0])
-            .neq('status', 'cancelled'),
+            .gte('date', formatLocalDate(getMonday(today)))
+            .lte('date', formatLocalDate(getSunday(today)))
+            .gte('date', `${year}-01-01`).lt('date', `${year+1}-01-01`).neq('status', 'cancelled'),
           supabase.from('invoices').select('grand_total').eq('month', currentMonth),
           supabase.from('schedules')
             .select('*, teacher:teachers(name), room:rooms(name)')
-            .eq('day_of_week', todayDayOfWeek)
-            .eq('academic_year', currentAcademicYear())
+            .eq('day_of_week', day)
+            .eq('academic_year', year)
             .eq('status', 'active'),
           supabase.from('attendance')
-            .select('*, student:students(name), class_session:class_sessions(teacher_id, schedule:schedules(subject), teacher:teachers(name))')
+            .select('*, student:students(name), class_session:class_sessions!inner(teacher_id, schedule:schedules(subject), teacher:teachers(name))')
+            .gte('class_session.date', `${year}-01-01`).lt('class_session.date', `${year+1}-01-01`)
             .order('marked_at', { ascending: false })
             .limit(5),
         ])
@@ -68,7 +75,7 @@ export default function DashboardPage() {
         const revenue = (invoicesRes.data || []).reduce((sum, inv) => sum + (inv.grand_total || 0), 0)
 
         setStats({
-          students: studentsRes.count || 0,
+          students: new Set((studentsRes.data || []).map(s => s.student_id)).size,
           teachers: teachersRes.count || 0,
           classesThisWeek: sessionsRes.count || 0,
           monthlyRevenue: revenue,
@@ -100,12 +107,12 @@ export default function DashboardPage() {
       } else if (role === 'teacher' && teacher) {
         const [studentsRes, sessionsRes] = await Promise.all([
           supabase.from('student_subjects').select('id', { count: 'exact', head: true })
-            .eq('teacher_id', teacher.id).eq('academic_year', currentAcademicYear()).eq('status', 'active'),
+            .eq('teacher_id', teacher.id).eq('academic_year', year).eq('status', 'active'),
           supabase.from('class_sessions').select('id', { count: 'exact', head: true })
             .eq('teacher_id', teacher.id)
-            .gte('date', getMonday(today).toISOString().split('T')[0])
-            .lte('date', getSunday(today).toISOString().split('T')[0])
-            .neq('status', 'cancelled'),
+            .gte('date', formatLocalDate(getMonday(today)))
+            .lte('date', formatLocalDate(getSunday(today)))
+            .gte('date', `${year}-01-01`).lt('date', `${year+1}-01-01`).neq('status', 'cancelled'),
         ])
 
         setStats({
@@ -120,7 +127,7 @@ export default function DashboardPage() {
     }
     load()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role, teacher])
+  }, [role, teacher, date, day, year])
 
   if (loading) {
     return <div className="flex items-center justify-center py-12 text-gray-500">Loading...</div>
@@ -216,7 +223,7 @@ export default function DashboardPage() {
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base flex items-center gap-2">
                   <Clock className="h-4 w-4 text-blue-600" />
-                  Today&apos;s Classes ({DAYS[new Date().getDay()]})
+                  Classes on {date} ({DAYS[day]})
                 </CardTitle>
                 <Link href="/timetable">
                   <Button variant="ghost" size="sm" className="text-xs text-blue-600">
@@ -309,4 +316,8 @@ function getSunday(d: Date) {
   const sunday = new Date(monday)
   sunday.setDate(monday.getDate() + 6)
   return sunday
+}
+
+function formatLocalDate(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }

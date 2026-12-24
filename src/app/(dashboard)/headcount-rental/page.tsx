@@ -1,8 +1,10 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { academicYears, currentAcademicYear } from '@/lib/academic-year'
+import { academicYearDate } from '@/lib/academic-year'
 import { useAuth } from '@/lib/auth-context'
 import type { Teacher } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -33,9 +35,8 @@ export default function HeadcountRentalPage() {
   const supabaseRef = useRef(createClient())
   const supabase = supabaseRef.current
 
-  const now = new Date()
-  const [filterYear, setFilterYear] = useState(currentAcademicYear)
-  const [filterMonth, setFilterMonth] = useState(now.getMonth()) // 0-indexed
+  const { year: filterYear } = useAcademicYear()
+  const [filterMonth, setFilterMonth] = useState(Number(academicYearDate(filterYear).slice(5, 7)) - 1) // 0-indexed
   const [teachers, setTeachers] = useState<TeacherRow[]>([])
   const [overrides, setOverrides] = useState<OverrideRecord[]>([])
   const [loading, setLoading] = useState(true)
@@ -147,7 +148,7 @@ export default function HeadcountRentalPage() {
 
     setTeachers(rows)
     setLoading(false)
-  }, [filterYear, filterMonth, monthKey])
+  }, [supabase, filterYear, filterMonth, monthKey])
 
   useEffect(() => { load() }, [load])
 
@@ -231,16 +232,6 @@ export default function HeadcountRentalPage() {
             className="h-9 rounded-lg border border-input bg-white px-3 text-sm w-28"
           >
             {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
-          </select>
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs text-gray-500">Year</Label>
-          <select
-            value={filterYear}
-            onChange={e => setFilterYear(Number(e.target.value))}
-            className="h-9 rounded-lg border border-input bg-white px-3 text-sm w-24"
-          >
-            {academicYears().map(y => <option key={y} value={y}>{y}</option>)}
           </select>
         </div>
       </div>

@@ -1,10 +1,11 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import type { Student, Teacher, StudentSubject, ClassType } from '@/lib/types'
-import { academicYears, currentAcademicYear } from '@/lib/academic-year'
 import { FORM_LEVELS } from '@/lib/types'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip'
-import { Plus, Search, Eye, X, Trash2, ToggleLeft, ToggleRight, Pencil } from 'lucide-react'
+import { Plus, Search, Eye, X, ToggleLeft, ToggleRight, Pencil } from 'lucide-react'
 
 interface SubjectEntry {
   id?: string
@@ -35,7 +36,7 @@ export default function StudentsPage() {
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [year, setYear] = useState(currentAcademicYear)
+  const { year } = useAcademicYear()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [detailStudent, setDetailStudent] = useState<Student | null>(null)
   const [detailSubjects, setDetailSubjects] = useState<(StudentSubject & { teacher?: Teacher })[]>([])
@@ -43,8 +44,6 @@ export default function StudentsPage() {
   const [subjects, setSubjects] = useState<SubjectEntry[]>([])
   const [saving, setSaving] = useState(false)
   const [editStudent, setEditStudent] = useState<Student | null>(null)
-  const [deleteConfirm, setDeleteConfirm] = useState<Student | null>(null)
-  const [deleting, setDeleting] = useState(false)
   const [toggling, setToggling] = useState<string | null>(null)
   const [classTypes, setClassTypes] = useState<ClassType[]>([])
   const [allStudentSubjects, setAllStudentSubjects] = useState<StudentSubject[]>([])
@@ -56,8 +55,8 @@ export default function StudentsPage() {
   const load = useCallback(async () => {
     const [teachersRes, classTypesRes, studentSubjectsRes] = await Promise.all([
       supabase.from('teachers').select('*').eq('status', 'active').order('name'),
-      supabase.from('class_types').select('*').eq('status', 'active').order('name'),
-      supabase.from('student_subjects').select('*').eq('status', 'active'),
+      supabase.from('class_types').select('*').eq('academic_year', year).eq('status', 'active').order('name'),
+      supabase.from('student_subjects').select('*').eq('academic_year', year).eq('status', 'active'),
     ])
     setTeachers(teachersRes.data || [])
     setClassTypes(classTypesRes.data || [])
@@ -199,18 +198,6 @@ export default function StudentsPage() {
     setDetailSubjects(data || [])
   }
 
-  async function handleDelete() {
-    if (!deleteConfirm) return
-    setDeleting(true)
-    // Delete related student_subjects first, then the student
-    await supabase.from('student_subjects').delete().eq('student_id', deleteConfirm.id)
-    await supabase.from('attendance').delete().eq('student_id', deleteConfirm.id)
-    await supabase.from('students').delete().eq('id', deleteConfirm.id)
-    setDeleting(false)
-    setDeleteConfirm(null)
-    load()
-  }
-
   async function toggleStatus(student: Student) {
     setToggling(student.id)
     const newStatus = student.status === 'active' ? 'inactive' : 'active'
@@ -252,9 +239,6 @@ export default function StudentsPage() {
             <Input placeholder="Search students..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
           </div>
           <div className="flex flex-wrap gap-2">
-            <select aria-label="Academic year" value={year} onChange={e => { setYear(Number(e.target.value)); setSubjectFilter('') }} className="h-8 rounded-lg border border-input px-2 text-sm">
-              {academicYears(classTypes.map(c => c.academic_year)).map(y => <option key={y}>{y}</option>)}
-            </select>
             <select
               value={formFilter}
               onChange={e => setFormFilter(e.target.value)}
@@ -343,9 +327,7 @@ export default function StudentsPage() {
                               : <ToggleLeft className="h-4 w-4 text-gray-400" />
                             }
                           </Button>
-                          <Button variant="ghost" size="icon-sm" onClick={() => setDeleteConfirm(s)} title="Delete">
-                            <Trash2 className="h-4 w-4 text-red-500" />
-                          </Button>
+
                         </>
                       )}
                     </div>
@@ -534,23 +516,7 @@ export default function StudentsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={!!deleteConfirm} onOpenChange={() => setDeleteConfirm(null)}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Delete Student</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-gray-600">
-            Are you sure you want to delete <strong>{deleteConfirm?.name}</strong>? This will also remove all their subject enrollments and attendance records. This action cannot be undone.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteConfirm(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
-              {deleting ? 'Deleting...' : 'Delete Student'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+
     </div>
   )
 }

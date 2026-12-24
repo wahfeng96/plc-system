@@ -1,5 +1,8 @@
 'use client'
 
+import { academicYearDate, currentAcademicYear, localCalendarDate } from '@/lib/academic-year'
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
@@ -7,11 +10,13 @@ import type { ClassSession, Schedule, Room, Student } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import { Check, X, Clock, ArrowLeft } from 'lucide-react'
 
 type SessionWithDetails = ClassSession & { schedule?: Schedule & { subject?: string }; room?: Room }
 
 export default function TakeAttendancePage() {
+  const { year } = useAcademicYear()
   const { teacher, userId } = useAuth()
   const [sessions, setSessions] = useState<SessionWithDetails[]>([])
   const [loading, setLoading] = useState(true)
@@ -21,13 +26,26 @@ export default function TakeAttendancePage() {
   const supabaseRef = useRef(createClient())
   const supabase = supabaseRef.current
 
-  const today = new Date().toISOString().split('T')[0]
+  const currentDate = academicYearDate(currentAcademicYear())
+  const [today, setDate] = useState(() => academicYearDate(year))
+  const isToday = today === currentDate
 
   const loadSessions = useCallback(async () => {
     if (!teacher) { setLoading(false); return }
 
+    setLoading(true)
+    // Browsing history should never generate sessions.
+    if (!isToday) {
+      const { data } = await supabase.from('class_sessions')
+        .select('*, schedule:schedules!inner(subject,exam_system,academic_year), room:rooms(*)')
+        .eq('schedule.academic_year', year).eq('date', today).eq('teacher_id', teacher.id).neq('status', 'cancelled')
+      setSessions(data || [])
+      setLoading(false)
+      return
+    }
+
     // Get today's schedules (regular + replacement classes moved to today)
-    const dayOfWeek = new Date().getDay()
+    const dayOfWeek = localCalendarDate(today).getDay()
     const { data: schedules } = await supabase
       .from('schedules')
       .select('*, room:rooms(*)')
@@ -68,7 +86,7 @@ export default function TakeAttendancePage() {
       const { data: replScheds } = await supabase
         .from('schedules')
         .select('*, room:rooms(*)')
-        .in('id', replScheduleIds)
+        .in('id', replScheduleIds).eq('teacher_id', teacher.id)
         .eq('academic_year', Number(today.slice(0, 4)))
       replacementSchedules = replScheds || []
     }
@@ -153,7 +171,7 @@ export default function TakeAttendancePage() {
     }
 
     setLoading(false)
-  }, [teacher, today])
+  }, [supabase, teacher, today, isToday, year])
 
   useEffect(() => { loadSessions() }, [loadSessions])
 
@@ -189,7 +207,7 @@ export default function TakeAttendancePage() {
   }
 
   async function markAttendance(studentId: string, status: 'present' | 'absent' | 'late') {
-    if (!selectedSession) return
+    if (today > currentDate || !selectedSession) return
 
     setStudents(prev => prev.map(s =>
       s.id === studentId ? { ...s, attendance_status: status } : s
@@ -205,7 +223,7 @@ export default function TakeAttendancePage() {
   }
 
   async function completeSession() {
-    if (!selectedSession) return
+    if (today > currentDate || !selectedSession) return
     setSaving(true)
     await supabase.from('class_sessions').update({ status: 'completed' }).eq('id', selectedSession.id)
     setSaving(false)
@@ -296,12 +314,13 @@ export default function TakeAttendancePage() {
   return (
     <div>
       <h1 className="text-2xl font-bold mb-2">Take Attendance</h1>
-      <p className="text-sm text-gray-500 mb-6">Today — {new Date().toLocaleDateString('en-MY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+      <Input aria-label="Attendance date" className="mb-2 w-40" type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={today} onChange={e => { if (e.target.value.startsWith(`${year}-`)) { setLoading(true); setDate(e.target.value) } }} />
+      <p className="text-sm text-gray-500 mb-6">{localCalendarDate(today).toLocaleDateString('en-MY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
 
       {sessions.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-gray-500">
-            No classes scheduled for today
+            No attendance sessions for this date
           </CardContent>
         </Card>
       ) : (

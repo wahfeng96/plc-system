@@ -1,5 +1,8 @@
 'use client'
 
+import { academicYearDate, nextCalendarMonth } from '@/lib/academic-year'
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Teacher, TeacherInvoice, PhotocopyRow, RegFeeRow, ReferralRow } from '@/lib/types'
@@ -149,24 +152,19 @@ const inputCls = 'h-7 w-full rounded border border-gray-300 px-1.5 text-sm bg-wh
 const numInputCls = inputCls + ' text-center'
 
 export default function InvoicesPage() {
+  const { year } = useAcademicYear()
   const supabase = createClient()
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [invoices, setInvoices] = useState<InvoiceWithTeacher[]>([])
   const [loading, setLoading] = useState(true)
 
   // List view filters
-  const [filterMonth, setFilterMonth] = useState(() => {
-    const d = new Date()
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
+  const [filterMonth, setFilterMonth] = useState(() => academicYearDate(year).slice(0, 7))
   const [filterStatus, setFilterStatus] = useState('')
 
   // Generate dialog
   const [generateOpen, setGenerateOpen] = useState(false)
-  const [genMonth, setGenMonth] = useState(() => {
-    const d = new Date()
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
+  const [genMonth, setGenMonth] = useState(() => academicYearDate(year).slice(0, 7))
   const [genTeacher, setGenTeacher] = useState('')
   const [generating, setGenerating] = useState(false)
 
@@ -182,12 +180,12 @@ export default function InvoicesPage() {
   const load = useCallback(async () => {
     const [teachersRes, invoicesRes] = await Promise.all([
       supabase.from('teachers').select('*').eq('status', 'active').order('name'),
-      supabase.from('teacher_invoices').select('*, teacher:teachers(*)').order('created_at', { ascending: false }),
+      supabase.from('teacher_invoices').select('*, teacher:teachers(*)').gte('month', `${year}-01`).lt('month', `${year+1}-01`).order('created_at', { ascending: false }),
     ])
     setTeachers(teachersRes.data || [])
     setInvoices(invoicesRes.data || [])
     setLoading(false)
-  }, [supabase])
+  }, [supabase, year])
 
   useEffect(() => { load() }, [load])
 
@@ -246,7 +244,7 @@ export default function InvoicesPage() {
 
   // Generate invoice
   async function generateInvoice() {
-    if (!genTeacher) return
+    if (!genTeacher || !genMonth.startsWith(`${year}-`)) return
     setGenerating(true)
 
     const { data: sessions } = await supabase
@@ -254,7 +252,7 @@ export default function InvoicesPage() {
       .select('hours')
       .eq('teacher_id', genTeacher)
       .gte('date', `${genMonth}-01`)
-      .lte('date', `${genMonth}-31`)
+      .lt('date', `${nextCalendarMonth(genMonth)}-01`)
       .neq('status', 'cancelled')
 
     const totalHours = (sessions || []).reduce((sum, s) => sum + (s.hours || 0), 0)
@@ -928,7 +926,7 @@ export default function InvoicesPage() {
       <div className="flex flex-wrap gap-3 mb-4">
         <div className="space-y-1">
           <Label className="text-xs text-gray-500">Month</Label>
-          <Input type="month" value={filterMonth} onChange={e => setFilterMonth(e.target.value)} className="w-40 h-8" />
+          <Input type="month" min={`${year}-01`} max={`${year}-12`} value={filterMonth} onChange={e => e.target.value.startsWith(`${year}-`) && setFilterMonth(e.target.value)} className="w-40 h-8" />
         </div>
         {(filterMonth || filterStatus) && (
           <div className="flex items-end">
@@ -998,7 +996,7 @@ export default function InvoicesPage() {
           <div className="space-y-4">
             <div className="space-y-1">
               <Label>Month</Label>
-              <Input type="month" value={genMonth} onChange={e => setGenMonth(e.target.value)} />
+              <Input type="month" min={`${year}-01`} max={`${year}-12`} value={genMonth} onChange={e => e.target.value.startsWith(`${year}-`) && setGenMonth(e.target.value)} />
             </div>
             <div className="space-y-1">
               <Label>Teacher</Label>

@@ -1,7 +1,8 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
-import { currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import type { Teacher } from '@/lib/types'
@@ -23,6 +24,7 @@ interface TeacherWithCounts extends Teacher {
 }
 
 export default function TeachersPage() {
+  const { year } = useAcademicYear()
   const { role } = useAuth()
   const isAdmin = role === 'admin'
   const [teachers, setTeachers] = useState<TeacherWithCounts[]>([])
@@ -40,8 +42,8 @@ export default function TeachersPage() {
   const load = useCallback(async () => {
     const [teachersRes, schedulesRes, studentSubsRes] = await Promise.all([
       supabase.from('teachers').select('*').order('name'),
-      supabase.from('schedules').select('teacher_id').eq('academic_year', currentAcademicYear()).eq('status', 'active'),
-      supabase.from('student_subjects').select('teacher_id').eq('academic_year', currentAcademicYear()).eq('status', 'active'),
+      supabase.from('schedules').select('teacher_id').eq('academic_year', year).eq('status', 'active'),
+      supabase.from('student_subjects').select('teacher_id').eq('academic_year', year).eq('status', 'active'),
     ])
 
     const teacherList = teachersRes.data || []
@@ -74,7 +76,7 @@ export default function TeachersPage() {
 
     setTeachers(enriched)
     setLoading(false)
-  }, [supabase])
+  }, [supabase, year])
 
   useEffect(() => { load() }, [load])
 

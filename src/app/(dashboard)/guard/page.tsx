@@ -1,7 +1,10 @@
 'use client'
 
+import { academicYearDate, localCalendarDate } from '@/lib/academic-year'
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
-import { currentAcademicYear } from '@/lib/academic-year'
+import { Input } from '@/components/ui/input'
 import { createClient } from '@/lib/supabase/client'
 import type { Schedule, Teacher, Room } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
@@ -9,11 +12,13 @@ import { Badge } from '@/components/ui/badge'
 import { DoorOpen, Clock, User } from 'lucide-react'
 
 export default function GuardPage() {
+  const { year } = useAcademicYear()
   const [schedules, setSchedules] = useState<(Schedule & { teacher?: Teacher; room?: Room })[]>([])
   const [loading, setLoading] = useState(true)
   const supabase = createClient()
 
-  const today = new Date()
+  const [date, setDate] = useState(() => academicYearDate(year))
+  const today = localCalendarDate(date)
   const dayOfWeek = today.getDay()
 
   const load = useCallback(async () => {
@@ -21,12 +26,12 @@ export default function GuardPage() {
       .from('schedules')
       .select('*, teacher:teachers(*), room:rooms(*)')
       .eq('day_of_week', dayOfWeek)
-      .eq('academic_year', currentAcademicYear())
+      .eq('academic_year', year)
       .eq('status', 'active')
       .order('start_time')
     setSchedules(data || [])
     setLoading(false)
-  }, [supabase, dayOfWeek])
+  }, [supabase, dayOfWeek, year])
 
   useEffect(() => { load() }, [load])
 
@@ -42,7 +47,8 @@ export default function GuardPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold mb-2">Today&apos;s Schedule</h1>
+      <h1 className="text-2xl font-bold mb-2">Daily Schedule</h1>
+      <Input aria-label="Schedule date" className="mb-2 w-40" type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={date} onChange={e => { if (e.target.value.startsWith(`${year}-`)) setDate(e.target.value) }} />
       <p className="text-sm text-gray-500 mb-6">
         {today.toLocaleDateString('en-MY', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
       </p>
@@ -51,7 +57,7 @@ export default function GuardPage() {
         <Card>
           <CardContent className="py-12 text-center text-gray-500">
             <DoorOpen className="h-8 w-8 mx-auto mb-2 text-gray-300" />
-            No classes scheduled today
+            No classes scheduled for this date
           </CardContent>
         </Card>
       ) : (

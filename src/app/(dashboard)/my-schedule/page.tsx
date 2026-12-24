@@ -1,7 +1,8 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
-import { academicYears, currentAcademicYear } from '@/lib/academic-year'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import type { Schedule, Room } from '@/lib/types'
@@ -14,7 +15,7 @@ export default function MySchedulePage() {
   const { teacher } = useAuth()
   const [schedules, setSchedules] = useState<(Schedule & { room?: Room })[]>([])
   const [loading, setLoading] = useState(true)
-  const [year, setYear] = useState(currentAcademicYear)
+  const { year } = useAcademicYear()
   const [selectedDay, setSelectedDay] = useState(new Date().getDay())
   const supabase = createClient()
 
@@ -42,7 +43,6 @@ export default function MySchedulePage() {
   return (
     <div>
       <h1 className="text-2xl font-bold mb-6">My Schedule</h1>
-      <select aria-label="Academic year" className="mb-4 h-9 rounded border px-3" value={year} onChange={e => setYear(Number(e.target.value))}>{academicYears().map(y => <option key={y}>{y}</option>)}</select>
 
       <div className="flex gap-2 overflow-x-auto pb-2 mb-4">
         {DAYS.map((day, i) => (

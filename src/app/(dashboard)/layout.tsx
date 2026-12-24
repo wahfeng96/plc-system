@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
+import { AcademicYearProvider, AcademicYearContent } from '@/lib/academic-year-context'
 import { AuthProvider } from '@/lib/auth-context'
 import { Sidebar } from '@/components/sidebar'
 import { BottomNav } from '@/components/bottom-nav'
@@ -66,16 +67,16 @@ export default async function DashboardLayout({
 
   return (
     <AuthProvider value={{ userId: user.id, role, teacher, allowedPages }}>
-      <div className="min-h-screen bg-gray-50">
-        <Sidebar />
-        <div className="md:pl-64">
-          <DashboardHeader />
-          <main className="p-4 md:p-6 pb-20 md:pb-6">
-            {children}
-          </main>
+      <AcademicYearProvider>
+        <div className="min-h-screen bg-gray-50">
+          <Sidebar />
+          <div className="md:pl-64">
+            <DashboardHeader />
+            <AcademicYearContent>{children}</AcademicYearContent>
+          </div>
+          <BottomNav />
         </div>
-        <BottomNav />
-      </div>
+      </AcademicYearProvider>
     </AuthProvider>
   )
 }

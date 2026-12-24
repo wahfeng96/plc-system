@@ -1,10 +1,11 @@
 'use client'
 
+import { useAcademicYear } from '@/lib/academic-year-context'
+
 import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
 import type { ClassType } from '@/lib/types'
-import { academicYears, currentAcademicYear } from '@/lib/academic-year'
 import { FORM_LEVELS } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -21,7 +22,7 @@ export default function ClassesPage() {
   const [classes, setClasses] = useState<ClassType[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [year, setYear] = useState(currentAcademicYear)
+  const { year } = useAcademicYear()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ClassType | null>(null)
   const [saving, setSaving] = useState(false)
@@ -147,12 +148,6 @@ export default function ClassesPage() {
         )}
       </div>
 
-      <div className="mb-4 flex items-center gap-3">
-        <Label htmlFor="class-year">Academic year</Label>
-        <select id="class-year" className="h-9 rounded border px-3" value={year} onChange={e => setYear(Number(e.target.value))}>
-          {academicYears(classes.map(c => c.academic_year)).map(y => <option key={y}>{y}</option>)}
-        </select>
-      </div>
       {/* Search */}
       <div className="relative mb-4">
         <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
