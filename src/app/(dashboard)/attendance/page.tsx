@@ -3,14 +3,16 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth-context'
+import { academicYears } from '@/lib/academic-year'
 import type { Schedule, Student, ClassSession, Attendance, ScheduleException } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
 import { DAYS } from '@/lib/types'
 import { UserPlus, X } from 'lucide-react'
+
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, i, 1))))
 
 export default function AttendancePage() {
   const { role, teacher, userId } = useAuth()
@@ -21,8 +23,7 @@ export default function AttendancePage() {
   const [schedules, setSchedules] = useState<(Schedule & { room?: { name: string } })[]>([])
   const [selectedSchedule, setSelectedSchedule] = useState<string>('')
   const [filterMonth, setFilterMonth] = useState(() => {
-    const d = new Date()
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    return new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date())
   })
   const [students, setStudents] = useState<Student[]>([])
   const [sessions, setSessions] = useState<ClassSession[]>([])
@@ -355,6 +356,14 @@ export default function AttendancePage() {
     await loadGrid()
   }
 
+  const [year, month] = filterMonth.split('-')
+  const yearSchedules = schedules.filter(s => s.academic_year === Number(year))
+  function changeMonth(next: string) {
+    setFilterMonth(next)
+    setSelectedSchedule('')
+    setStudents([])
+  }
+
   const scheduleDates = getScheduleDates()
   const selectedSch = schedules.find(s => s.id === selectedSchedule)
   const enrolledIds = new Set(students.map(s => s.id))
@@ -367,30 +376,40 @@ export default function AttendancePage() {
       {/* Filters */}
       <div className="flex flex-wrap gap-3 mb-5">
         <div className="space-y-1">
-          <Label className="text-xs text-gray-500">Class</Label>
+          <Label htmlFor="attendance-year" className="text-xs text-gray-500">Academic Year</Label>
+          <select id="attendance-year" value={year} onChange={e => changeMonth(`${e.target.value}-01`)} className="block h-9 rounded-lg border border-input bg-white px-3 text-sm">
+            {academicYears(schedules.map(s => s.academic_year)).map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="attendance-month" className="text-xs text-gray-500">Month</Label>
+          <select id="attendance-month" value={month} onChange={e => changeMonth(`${year}-${e.target.value}`)} className="block h-9 rounded-lg border border-input bg-white px-3 text-sm">
+            {MONTHS.map((name, i) => <option key={name} value={String(i + 1).padStart(2, '0')}>{name}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="attendance-class" className="text-xs text-gray-500">Class</Label>
           <select
+            id="attendance-class"
             value={selectedSchedule}
+            disabled={!yearSchedules.length}
             onChange={e => setSelectedSchedule(e.target.value)}
-            className="h-9 rounded-lg border border-input bg-white px-3 text-sm min-w-[200px]"
+            className="block h-9 rounded-lg border border-input bg-white px-3 text-sm min-w-[200px]"
           >
-            <option value="">Select a class...</option>
-            {schedules.filter(s => s.academic_year === Number(filterMonth.slice(0, 4))).map(s => (
+            <option value="">{yearSchedules.length ? 'Select a class...' : 'No scheduled classes'}</option>
+            {yearSchedules.map(s => (
               <option key={s.id} value={s.id}>
                 {s.subject} — {DAYS[s.day_of_week]} {s.start_time}-{s.end_time} ({s.room?.name})
               </option>
             ))}
           </select>
         </div>
-        <div className="space-y-1">
-          <Label className="text-xs text-gray-500">Month</Label>
-          <Input
-            type="month"
-            value={filterMonth}
-            onChange={e => { setFilterMonth(e.target.value); setSelectedSchedule(''); setStudents([]) }}
-            className="w-40 h-9"
-          />
-        </div>
       </div>
+      {!loading && yearSchedules.length === 0 && (
+        <p role="status" className="mb-5 text-sm text-gray-600">
+          No active classes are scheduled for {year}{role === 'teacher' ? ' for your account' : ''}. {role === 'admin' && 'Add a class to the Timetable for this year to see it here.'}
+        </p>
+      )}
 
       {/* Class Info */}
       {selectedSch && (
