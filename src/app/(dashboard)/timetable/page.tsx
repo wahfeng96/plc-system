@@ -78,7 +78,8 @@ function toDateStr(d: Date) {
 export default function TimetablePage() {
   const { year } = useAcademicYear()
   const [schedules, setSchedules] = useState<(Schedule & { teacher?: Teacher; room?: Room })[]>([])
-  const [rooms, setRooms] = useState<Room[]>([])
+  const [allRooms, setAllRooms] = useState<Room[]>([])
+  const rooms = allRooms.filter(room => room.status === 'active')
   const [allTeachers, setAllTeachers] = useState<Teacher[]>([])
   const teachers = allTeachers.filter(t => t.status === 'active')
   const [exceptions, setExceptions] = useState<ScheduleException[]>([])
@@ -138,7 +139,7 @@ export default function TimetablePage() {
 
     const [schedulesRes, roomsRes, teachersRes, exRes, ctRes] = await Promise.all([
       supabase.from('schedules').select('*, teacher:teachers(*), room:rooms(*)').eq('academic_year', year).eq('status', 'active'),
-      supabase.from('rooms').select('*').eq('status', 'active').order('name'),
+      supabase.from('rooms').select('*').order('name'),
       supabase.from('teachers').select('*').order('name').order('id'),
       supabase.from('schedule_exceptions').select('*')
         .or(`and(date.gte.${weekStart},date.lte.${weekEnd}),and(replacement_date.gte.${weekStart},replacement_date.lte.${weekEnd})`),
@@ -147,7 +148,7 @@ export default function TimetablePage() {
     if (id !== requestId.current) return
     setLoadError([schedulesRes, roomsRes, teachersRes, exRes, ctRes].some(r => r.error) ? 'Could not load the timetable.' : '')
     setSchedules(schedulesRes.data || [])
-    setRooms(roomsRes.data || [])
+    setAllRooms(roomsRes.data || [])
     setAllTeachers(teachersRes.data || [])
     setExceptions(exRes.data || [])
     setClassTypes(ctRes.data || [])
@@ -350,12 +351,19 @@ export default function TimetablePage() {
     .filter(day => day.date.getFullYear() === year)
     .map(day => ({ ...day, ...timetableDay(day.dateStr, day.index, schedules, exceptions) }))
 
+  const roomsById = new Map(allRooms.map(room => [room.id, room]))
+  const bookedRoomIds = new Set(days.flatMap(day => day.classes.map(item => item.roomId)))
+  const calendarRooms = [
+    ...allRooms.map(room => ({ id: room.id, name: room.name, inactive: room.status === 'inactive' })),
+    ...Array.from(bookedRoomIds).filter(id => !roomsById.has(id)).map(id => ({ id, name: 'Room unavailable', inactive: false })),
+  ]
+
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Timetable</h1>
-          <p className="mt-1 text-sm text-gray-600">See who’s teaching and when. Select a time slot for class details.</p>
+          <p className="mt-1 text-sm text-gray-600">See who’s teaching in each room. Select a time slot for class details.</p>
         </div>
         <Button className="bg-blue-600 hover:bg-blue-700" disabled={!ready} onClick={() => openCreate()}>
           <Plus className="mr-1 h-4 w-4" /> Add Class
@@ -381,29 +389,56 @@ export default function TimetablePage() {
           {loadedWeek === weekStart && loadError ? <>{loadError} <Button variant="outline" size="sm" onClick={load}>Retry</Button></> : 'Loading timetable…'}
         </div>
       ) : view === 'overview' ? (
-        <div aria-label="Weekly class calendar" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
-          {days.map(({ date, dateStr, index, classes, closures }) => (
-            <section key={dateStr} aria-label={fullDate.format(date)} className="min-w-0 rounded-lg border bg-white">
-              <div className={`flex items-baseline justify-between gap-2 rounded-t-lg border-b px-3 py-2 ${dateStr === anchor ? 'bg-blue-50 text-blue-800' : 'bg-slate-50 text-slate-800'}`}>
-                <h2 className="text-sm font-semibold"><span className="xl:hidden">{DAYS[index]}</span><span className="hidden xl:inline">{DAYS[index].slice(0, 3)}</span></h2>
-                <time dateTime={dateStr} className="whitespace-nowrap text-xs font-medium">{shortDate.format(date)}</time>
-              </div>
-              <div className="space-y-2 p-2">
-                {closures.map(closure => <p key={closure.id} className="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">{closure.title}</p>)}
-                {!classes.length && <p className="px-1 py-2 text-xs text-gray-500">No classes scheduled</p>}
-                {classes.map(item => (
-                  <button key={`${item.schedule.id}-${item.exception?.id || 'regular'}-${item.exception?.replacement_date === item.date && item.status !== 'moved' ? 'new' : 'original'}`} type="button" onClick={() => setDetail(item)}
-                    className={`block w-full rounded-md border px-2 py-2 text-left transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
-                      teacherColorMap.get(item.schedule.teacher_id) || 'border-gray-200 bg-gray-50 text-gray-800'}${
-                      item.status === 'cancelled' || item.status === 'moved' ? ' border-dashed' : ''}`}>
-                    <span className="block text-xs font-semibold tabular-nums">{timeLabel(item.start)} <span aria-hidden="true">–</span> {timeLabel(item.end)}</span>
-                    <span className="mt-1 block break-words text-sm font-semibold">{item.schedule.teacher?.name || 'Teacher unavailable'}</span>
-                    {item.status !== 'scheduled' && <span className="mt-1 block text-xs font-medium">{STATUS_LABELS[item.status]}</span>}
-                  </button>
+        <div>
+          <p className="mb-2 text-xs text-gray-600 xl:sr-only">Scroll across to see more dates. Room names stay on the left.</p>
+          <div role="region" aria-label="Scrollable weekly room calendar" tabIndex={0} className="relative max-w-full overflow-x-auto rounded-lg border bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
+            <table aria-label="Weekly class calendar by room" className="w-full border-separate border-spacing-0 text-sm">
+              <thead>
+                <tr>
+                  <th scope="col" className="sticky left-0 z-10 min-w-[7rem] border-b border-r bg-slate-100 px-3 py-2 text-left sm:min-w-[9rem]">Room</th>
+                  {days.map(({ date, dateStr, index, closures }) => (
+                    <th key={dateStr} scope="col" aria-label={fullDate.format(date)} className={`min-w-[8.25rem] border-b border-r px-3 py-2 text-left align-top last:border-r-0 ${dateStr === anchor ? 'bg-blue-50 text-blue-800' : 'bg-slate-50 text-slate-800'}`}>
+                      <span className="block font-semibold">{DAYS[index]}</span>
+                      <time dateTime={dateStr} className="block whitespace-nowrap text-xs font-medium">{shortDate.format(date)}</time>
+                      {closures.map(closure => <span key={closure.id} className="mt-1 block rounded bg-amber-50 px-1 py-0.5 text-xs font-medium text-amber-900">{closure.title}</span>)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {!calendarRooms.length && <tr><td colSpan={days.length + 1} className="p-4 text-gray-600">No rooms have been added yet.</td></tr>}
+                {calendarRooms.map(room => (
+                  <tr key={room.id} className="[&:last-child>*]:border-b-0">
+                    <th scope="row" className="sticky left-0 z-10 max-w-[9rem] break-words border-b border-r bg-slate-50 px-3 py-3 text-left align-top font-semibold">
+                      {room.name}
+                      {room.inactive && <span className="mt-1 block text-xs font-normal text-gray-500">Inactive</span>}
+                    </th>
+                    {days.map(({ dateStr, classes }) => {
+                      const items = classes.filter(item => item.roomId === room.id)
+                      return (
+                        <td key={dateStr} className="border-b border-r p-2 align-top last:border-r-0">
+                          {!items.length ? <span className="block p-1 text-gray-500"><span aria-hidden="true">—</span><span className="sr-only">No classes scheduled</span></span> : (
+                            <div className="space-y-2">
+                              {items.map(item => (
+                                <button key={`${item.schedule.id}-${item.exception?.id || 'regular'}-${item.exception?.replacement_date === item.date && item.status !== 'moved' ? 'new' : 'original'}`} type="button" onClick={() => setDetail(item)}
+                                  className={`block w-full rounded-md border px-2 py-2 text-left transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                                    teacherColorMap.get(item.schedule.teacher_id) || 'border-gray-200 bg-gray-50 text-gray-800'}${
+                                    item.status === 'cancelled' || item.status === 'moved' ? ' border-dashed' : ''}`}>
+                                  <span className="block text-xs font-semibold tabular-nums">{timeLabel(item.start)} <span aria-hidden="true">–</span> {timeLabel(item.end)}</span>
+                                  <span className="mt-1 block break-words text-sm font-semibold">{item.schedule.teacher?.name || 'Teacher unavailable'}</span>
+                                  {item.status !== 'scheduled' && <span className="mt-1 block text-xs font-medium">{STATUS_LABELS[item.status]}</span>}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      )
+                    })}
+                  </tr>
                 ))}
-              </div>
-            </section>
-          ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : <>
       {/* Day selector */}
@@ -536,7 +571,7 @@ export default function TimetablePage() {
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border bg-slate-50 p-4 text-sm [&_dt]:text-slate-600 [&_dd]:font-medium">
               <dt>Time</dt><dd>{timeLabel(detail.start)} – {timeLabel(detail.end)}</dd>
               <dt>Teacher</dt><dd>{detail.schedule.teacher?.name || 'Not available'}</dd>
-              <dt>Room</dt><dd>{rooms.find(room => room.id === detail.roomId)?.name || (detail.roomId === detail.schedule.room_id ? detail.schedule.room?.name : null) || 'Not available'}</dd>
+              <dt>Room</dt><dd>{roomsById.get(detail.roomId)?.name || (detail.roomId === detail.schedule.room_id ? detail.schedule.room?.name : null) || 'Not available'}</dd>
               <dt>Class type</dt><dd>{CLASS_TYPES.find(type => type.value === detail.schedule.class_type)?.label || detail.schedule.class_type}</dd>
               <dt>Exam system</dt><dd>{detail.schedule.exam_system}</dd>
               <dt>Status</dt><dd>{STATUS_LABELS[detail.status]}</dd>
