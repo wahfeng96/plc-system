@@ -53,7 +53,7 @@ export default function DashboardPage() {
 
       if (role === 'admin') {
         const [studentsRes, teachersRes, sessionsRes, invoicesRes, schedulesRes, attendanceRes] = await Promise.all([
-          supabase.from('student_subjects').select('student_id, student:students!inner(status)').eq('academic_year', year).eq('status', 'active').eq('student.status', 'active'),
+          supabase.from('student_registrations').select('student_id', { count: 'exact', head: true }).eq('academic_year', year).eq('status', 'active'),
           supabase.from('teachers').select('id', { count: 'exact', head: true }).eq('status', 'active'),
           supabase.from('class_sessions').select('id', { count: 'exact', head: true })
             .gte('date', formatLocalDate(getMonday(today)))
@@ -75,7 +75,7 @@ export default function DashboardPage() {
         const revenue = (invoicesRes.data || []).reduce((sum, inv) => sum + (inv.grand_total || 0), 0)
 
         setStats({
-          students: new Set((studentsRes.data || []).map(s => s.student_id)).size,
+          students: studentsRes.count ?? 0,
           teachers: teachersRes.count || 0,
           classesThisWeek: sessionsRes.count || 0,
           monthlyRevenue: revenue,

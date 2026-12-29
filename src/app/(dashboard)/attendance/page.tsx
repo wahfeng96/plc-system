@@ -313,9 +313,11 @@ export default function AttendancePage() {
   }
 
   async function openAddStudent() {
-    // Load all active students not already in this class
-    const { data } = await supabase.from('students').select('*').eq('status', 'active').order('name')
-    setAllStudents(data || [])
+    const { data, error } = await supabase.from('student_registrations').select('student:students(*)')
+      .eq('academic_year', year).eq('status', 'active')
+    if (error) { alert(error.message); return }
+    const registered = (data || []).flatMap(r => r.student ? [r.student as unknown as Student] : [])
+    setAllStudents(registered.sort((a,b) => a.name.localeCompare(b.name)))
     setAddStudentOpen(true)
   }
 

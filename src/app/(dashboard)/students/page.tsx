@@ -33,6 +33,8 @@ const emptyForm = {
 
 export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([])
+  const [returning, setReturning] = useState<Student[] | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -62,25 +64,17 @@ export default function StudentsPage() {
     setClassTypes(classTypesRes.data || [])
     setAllStudentSubjects(studentSubjectsRes.data || [])
 
-    // Admin sees all students. Teacher sees only their enrolled students.
-    if (role === 'teacher' && teacher) {
-      const { data: subs } = await supabase
-        .from('student_subjects')
-        .select('student_id')
-        .eq('teacher_id', teacher.id)
-        .eq('academic_year', year)
-        .eq('status', 'active')
-      const studentIds = Array.from(new Set((subs || []).map(s => s.student_id)))
-      if (studentIds.length > 0) {
-        const { data } = await supabase.from('students').select('*').in('id', studentIds).order('name')
-        setStudents(data || [])
-      } else {
-        setStudents([])
-      }
-    } else {
-      const { data } = await supabase.from('students').select('*').order('name')
-      setStudents(data || [])
-    }
+    const { data, error } = await supabase.from('student_registrations')
+      .select('student:students(*),form_level,registered_by,registration_date,status')
+      .eq('academic_year', year)
+    if (error) setLoadError(error.message)
+    else setLoadError('')
+    const teacherStudentIds = new Set((studentSubjectsRes.data || [])
+      .filter(s => role === 'teacher' && s.teacher_id === teacher?.id).map(s => s.student_id))
+    setStudents((data || []).flatMap(({ student, ...registration }) => {
+      const profile = student as unknown as Student | null
+      return profile && (role === 'admin' || teacherStudentIds.has(profile.id)) ? [{ ...profile, ...registration }] : []
+    }).sort((a, b) => a.name.localeCompare(b.name)))
 
     setLoading(false)
   }, [supabase, role, teacher, year])
@@ -121,7 +115,14 @@ export default function StudentsPage() {
     setSubjects(s => s.map((sub, idx) => idx === i ? { ...sub, [field]: value } : sub))
   }
 
-  async function openEdit(student: Student) {
+  async function chooseReturning() {
+    const { data, error } = await supabase.from('students').select('*').order('name')
+    if (error) { alert(error.message); return }
+    const registeredIds = new Set(students.map(s => s.id))
+    setReturning((data || []).filter(s => !registeredIds.has(s.id)))
+  }
+
+  async function openEdit(student: Student, newYear = false) {
     setEditStudent(student)
     setForm({
       name: student.name,
@@ -131,6 +132,7 @@ export default function StudentsPage() {
       form_level: student.form_level,
       registered_by: student.registered_by,
     })
+    if (newYear) { setSubjects([]); return }
     // Load existing subjects
     const { data, error } = await supabase
       .from('student_subjects')
@@ -201,7 +203,8 @@ export default function StudentsPage() {
   async function toggleStatus(student: Student) {
     setToggling(student.id)
     const newStatus = student.status === 'active' ? 'inactive' : 'active'
-    await supabase.from('students').update({ status: newStatus }).eq('id', student.id)
+    const { error } = await supabase.from('student_registrations').update({ status: newStatus }).eq('student_id', student.id).eq('academic_year', year)
+    if (error) alert(error.message)
     setToggling(null)
     load()
   }
@@ -221,12 +224,16 @@ export default function StudentsPage() {
 
   if (loading) return <div className="flex items-center justify-center py-12 text-gray-500">Loading...</div>
 
+  if (loadError) return <p role="alert">Could not load {year} registrations: {loadError}</p>
+
+  const returningRegistration = !!editStudent && !students.some(s => s.id === editStudent.id)
+
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold">Students</h1>
+        <h1 className="text-2xl font-bold">Students — {year}</h1>
         {role === 'admin' && (
-          <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => { setEditStudent(null); setForm(emptyForm); setSubjects([]); setDialogOpen(true) }}>
+          <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => { setReturning(null); setEditStudent(null); setForm(emptyForm); setSubjects([]); setDialogOpen(true) }}>
             <Plus className="h-4 w-4 mr-1" /> Register Student
           </Button>
         )}
@@ -336,7 +343,7 @@ export default function StudentsPage() {
               ))}
               {filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center text-gray-500 py-8">No students found</TableCell>
+                  <TableCell colSpan={6} className="text-center text-gray-500 py-8">{students.length ? 'No students match the filters' : `No students registered for ${year} yet`}</TableCell>
                 </TableRow>
               )}
             </TableBody>
@@ -349,9 +356,20 @@ export default function StudentsPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editStudent ? 'Edit Student / Assign Classes' : 'Register New Student'} — {year}</DialogTitle>
+            <DialogTitle>{returningRegistration ? 'Register Returning Student' : editStudent ? 'Edit Student / Assign Classes' : 'Register Student'} — {year}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
+            {(!editStudent || returningRegistration) && (
+              <div className="space-y-2">
+                {returning === null ? <Button variant="outline" onClick={chooseReturning}>Find returning student</Button> : (
+                  <><Label htmlFor="returning-student">Returning student</Label><select id="returning-student" className="w-full rounded-lg border p-2" value={editStudent?.id || ''} onChange={e => {
+                    const student = returning.find(s => s.id === e.target.value)
+                    if (student) void openEdit(student, true)
+                    else { setEditStudent(null); setForm(emptyForm); setSubjects([]) }
+                  }}><option value="">New student</option>{returning.map(s => <option key={s.id} value={s.id}>{s.name} — {s.parent_name || s.registration_date}</option>)}</select></>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <Label>Student Name</Label>
@@ -459,7 +477,7 @@ export default function StudentsPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
             <Button className="bg-blue-600 hover:bg-blue-700" onClick={handleSave} disabled={saving || !form.name}>
-              {saving ? 'Saving...' : editStudent ? 'Save Changes' : 'Register Student'}
+              {saving ? 'Saving...' : editStudent && !returningRegistration ? 'Save Changes' : 'Register Student'}
             </Button>
           </DialogFooter>
         </DialogContent>
