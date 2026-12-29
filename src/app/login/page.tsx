@@ -60,7 +60,7 @@ export default function LoginPage() {
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
           <div className="flex justify-center mb-2">
-            <Image src="/plc-logo.jpg" alt="PLC Logo" width={100} height={100} className="rounded-full" />
+            <Image src="/plc-logo.jpg" alt="PLC Logo" width={152} height={152} className="shrink-0 object-contain" />
           </div>
           <CardTitle className="text-2xl font-bold text-blue-600">
             Perseverance Learning Centre

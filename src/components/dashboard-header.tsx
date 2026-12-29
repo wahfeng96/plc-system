@@ -25,7 +25,7 @@ export function DashboardHeader() {
   return (
     <header className="min-h-16 border-b bg-white flex flex-wrap gap-x-3 items-center justify-between px-4 py-2 md:px-6">
       <div className="flex items-center gap-2 md:hidden">
-        <Image src="/plc-logo.jpg" alt="PLC Logo" width={32} height={32} className="rounded-full" />
+        <Image src="/plc-logo.jpg" alt="PLC Logo" width={36} height={36} className="shrink-0 object-contain" />
         <h2 className="text-lg font-semibold text-blue-600">PLC System</h2>
       </div>
       <label className="flex items-center gap-2 text-sm font-medium">

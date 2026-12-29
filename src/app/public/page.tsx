@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { DAYS } from '@/lib/types'
 import type { Schedule, Teacher, Room, ScheduleException } from '@/lib/types'
 import Link from 'next/link'
+import Image from 'next/image'
 
 export default async function PublicPage() {
   const supabase = await createClient()
@@ -37,9 +38,12 @@ export default async function PublicPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
-          <h1 className="text-xl font-bold text-blue-600">Perseverance Learning Centre</h1>
-          <Link href="/login" className="text-sm text-blue-600 hover:underline">Staff Login</Link>
+        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Image src="/plc-logo.jpg" alt="PLC Logo" width={56} height={56} className="shrink-0 object-contain" />
+            <h1 className="text-base font-bold text-blue-600 sm:text-xl">Perseverance Learning Centre</h1>
+          </div>
+          <Link href="/login" className="shrink-0 text-sm text-blue-600 hover:underline">Staff Login</Link>
         </div>
       </header>
 

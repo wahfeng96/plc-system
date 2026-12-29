@@ -51,7 +51,7 @@ export function Sidebar() {
   return (
     <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r">
       <div className="flex items-center gap-3 h-16 px-6 border-b">
-        <Image src="/plc-logo.jpg" alt="PLC Logo" width={36} height={36} className="rounded-full" />
+        <Image src="/plc-logo.jpg" alt="PLC Logo" width={42} height={42} className="shrink-0 object-contain" />
         <h1 className="text-lg font-bold text-blue-600">PLC System</h1>
       </div>
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
