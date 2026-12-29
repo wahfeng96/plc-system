@@ -3,17 +3,27 @@
 import { academicYearDate, localCalendarDate } from '@/lib/academic-year'
 import { useAcademicYear } from '@/lib/academic-year-context'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { Schedule, Teacher, Room, ScheduleException, ClassType } from '@/lib/types'
 import { DAYS, TIME_SLOTS } from '@/lib/types'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CLASS_TYPES } from '@/lib/types'
-import { Plus, Ban, RefreshCw } from 'lucide-react'
+import { Plus, Ban, RefreshCw, ChevronLeft, ChevronRight, CalendarDays, Grid2X2 } from 'lucide-react'
+import { scheduleRunsOn, timetableDay, type TimetableOccurrence } from '@/lib/timetable-overview'
+
+const STATUS_LABELS = { scheduled: 'Scheduled', cancelled: 'Cancelled', moved: 'Moved', replacement: 'Replacement' }
+const shortDate = new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short' })
+const fullDate = new Intl.DateTimeFormat('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+
+function timeLabel(time: string) {
+  const [h, m] = time.split(':').map(Number)
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
+}
 
 const TEACHER_COLORS = [
   'bg-blue-100 text-blue-800 border-blue-200',
@@ -64,12 +74,26 @@ export default function TimetablePage() {
   const [teachers, setTeachers] = useState<Teacher[]>([])
   const [exceptions, setExceptions] = useState<ScheduleException[]>([])
   const [classTypes, setClassTypes] = useState<ClassType[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loadedWeek, setLoadedWeek] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const requestId = useRef(0)
+  const [view, setView] = useState<'overview' | 'grid'>('overview')
+  const detailDialog = useRef<HTMLDialogElement>(null)
+  const [detail, setDetail] = useState<TimetableOccurrence | null>(null)
+  useEffect(() => {
+    const dialog = detailDialog.current
+    if (!dialog) return
+    if (detail && !dialog.open) dialog.showModal()
+    if (!detail && dialog.open) dialog.close()
+  }, [detail])
   const anchor = academicYearDate(year)
   const [weekBase, setWeekBase] = useState(() => localCalendarDate(anchor))
   const [selectedDay, setSelectedDay] = useState(() => localCalendarDate(anchor).getDay())
   const weekDates = getWeekDates(weekBase)
   const selectedDateStr = toDateStr(weekDates[selectedDay])
+  const weekStart = toDateStr(weekDates[0])
+  const weekEnd = toDateStr(weekDates[6])
+  const weekLabel = `${shortDate.format(weekStart.startsWith(`${year}-`) ? weekDates[0] : localCalendarDate(`${year}-01-01`))} – ${shortDate.format(weekEnd.startsWith(`${year}-`) ? weekDates[6] : localCalendarDate(`${year}-12-31`))}`
 
   // Dialogs
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -101,28 +125,27 @@ export default function TimetablePage() {
   teachers.forEach((t, i) => teacherColorMap.set(t.id, TEACHER_COLORS[i % TEACHER_COLORS.length]))
 
   const load = useCallback(async () => {
-    // Get week date range for exceptions query
-    const weekStart = toDateStr(getWeekDates(weekBase)[0])
-    const weekEnd = toDateStr(getWeekDates(weekBase)[6])
+    const id = ++requestId.current
 
     const [schedulesRes, roomsRes, teachersRes, exRes, ctRes] = await Promise.all([
       supabase.from('schedules').select('*, teacher:teachers(*), room:rooms(*)').eq('academic_year', year).eq('status', 'active'),
       supabase.from('rooms').select('*').eq('status', 'active').order('name'),
       supabase.from('teachers').select('*').eq('status', 'active').order('name'),
       supabase.from('schedule_exceptions').select('*')
-        .or(`date.gte.${weekStart},replacement_date.gte.${weekStart}`)
-        .or(`date.lte.${weekEnd},replacement_date.lte.${weekEnd}`),
+        .or(`and(date.gte.${weekStart},date.lte.${weekEnd}),and(replacement_date.gte.${weekStart},replacement_date.lte.${weekEnd})`),
       supabase.from('class_types').select('*').eq('academic_year', year).eq('status', 'active').order('name'),
     ])
+    if (id !== requestId.current) return
+    setLoadError([schedulesRes, roomsRes, teachersRes, exRes, ctRes].some(r => r.error) ? 'Could not load the timetable.' : '')
     setSchedules(schedulesRes.data || [])
     setRooms(roomsRes.data || [])
     setTeachers(teachersRes.data || [])
     setExceptions(exRes.data || [])
     setClassTypes(ctRes.data || [])
-    setLoading(false)
-  }, [supabase, weekBase, year])
+    setLoadedWeek(weekStart)
+  }, [supabase, weekStart, weekEnd, year])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { void load() }, [load])
 
   // Check if a schedule is cancelled on a specific date
   function isCancelled(scheduleId: string, dateStr: string): ScheduleException | undefined {
@@ -143,7 +166,7 @@ export default function TimetablePage() {
 
   function getSlotSchedules(roomId: string, time: string) {
     const regular = schedules.filter(s => {
-      if (s.academic_year !== Number(selectedDateStr.slice(0, 4)) || s.room_id !== roomId || s.day_of_week !== selectedDay) return false
+      if (s.room_id !== roomId || !scheduleRunsOn(s, selectedDateStr, selectedDay)) return false
       if (s.start_time <= time && s.end_time > time) return true
       return false
     })
@@ -186,10 +209,9 @@ export default function TimetablePage() {
   }
 
   // Open exception dialog for cancel/replace on specific date
-  function openException(s: Schedule & { teacher?: Teacher; room?: Room }) {
-    const existing = isCancelled(s.id, selectedDateStr)
+  function openException(s: Schedule, date = selectedDateStr, existing = isCancelled(s.id, date)) {
     setExSchedule(s)
-    setExDate(selectedDateStr)
+    setExDate(date)
     setExExisting(existing || null)
     if (existing?.type === 'replacement') {
       setExAction('replace')
@@ -314,31 +336,67 @@ export default function TimetablePage() {
 
   const displayTimes = TIME_SLOTS.filter(t => parseInt(t) >= 8 && parseInt(t) <= 20)
 
-  if (loading) return <div className="flex items-center justify-center py-12 text-gray-500">Loading...</div>
+  const ready = loadedWeek === weekStart && !loadError
+  const days = weekDates.map((date, index) => ({ date, dateStr: toDateStr(date), index }))
+    .filter(day => day.date.getFullYear() === year)
+    .map(day => ({ ...day, ...timetableDay(day.dateStr, day.index, schedules, exceptions) }))
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold">Timetable</h1>
-        <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => openCreate()}>
-          <Plus className="h-4 w-4 mr-1" /> Add Class
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Timetable</h1>
+          <p className="mt-1 text-sm text-gray-600">See what’s on each day. Select a class for details.</p>
+        </div>
+        <Button className="bg-blue-600 hover:bg-blue-700" disabled={!ready} onClick={() => openCreate()}>
+          <Plus className="mr-1 h-4 w-4" /> Add Class
         </Button>
       </div>
 
-      {/* Week navigator */}
-      <div className="flex items-center gap-2 mb-2">
-        <button onClick={() => moveWeek(-1)}
-          className="px-2 py-1 rounded border text-gray-500 hover:bg-gray-50 text-lg font-bold">‹</button>
-        <span className="text-sm font-medium text-gray-600">
-          {fmtDate(weekDates[0])} — {fmtDate(weekDates[6])}
-        </span>
-        <button onClick={() => moveWeek(1)}
-          className="px-2 py-1 rounded border text-gray-500 hover:bg-gray-50 text-lg font-bold">›</button>
-        <button onClick={() => goToDate(anchor)}
-          className="px-2 py-1 rounded border text-xs text-blue-600 hover:bg-blue-50 ml-1">{anchor.endsWith("-01-01") ? "Start of year" : "Today"}</button>
-        <Input aria-label="Jump to date" className="w-36" type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={selectedDateStr} onChange={e => goToDate(e.target.value)} />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Timetable view" className="inline-flex gap-1 rounded-lg border bg-white p-1">
+          <Button size="sm" variant={view === 'overview' ? 'secondary' : 'ghost'} aria-pressed={view === 'overview'} onClick={() => setView('overview')}><CalendarDays className="mr-1.5 h-4 w-4" />Weekly overview</Button>
+          <Button size="sm" variant={view === 'grid' ? 'secondary' : 'ghost'} aria-pressed={view === 'grid'} onClick={() => setView('grid')}><Grid2X2 className="mr-1.5 h-4 w-4" />Room grid</Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button aria-label="Previous week" size="icon" variant="outline" disabled={weekStart <= `${year}-01-01`} onClick={() => moveWeek(-1)}><ChevronLeft className="h-4 w-4" /></Button>
+          <span aria-live="polite" className="whitespace-nowrap text-center text-sm font-semibold tabular-nums">{weekLabel}</span>
+          <Button aria-label="Next week" size="icon" variant="outline" disabled={weekEnd >= `${year}-12-31`} onClick={() => moveWeek(1)}><ChevronRight className="h-4 w-4" /></Button>
+          <Button size="sm" variant="outline" onClick={() => goToDate(anchor)}>{anchor.endsWith('-01-01') ? 'Start of year' : 'Today'}</Button>
+          <Input aria-label="Jump to date" className="w-36" type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={selectedDateStr} onChange={e => goToDate(e.target.value)} />
+        </div>
       </div>
 
+      {!ready ? (
+        <div className="rounded-lg border bg-white p-6 text-sm text-gray-600" role={loadedWeek === weekStart && loadError ? 'alert' : 'status'}>
+          {loadedWeek === weekStart && loadError ? <>{loadError} <Button variant="outline" size="sm" onClick={load}>Retry</Button></> : 'Loading timetable…'}
+        </div>
+      ) : view === 'overview' ? (
+        <div aria-label="Weekly class calendar" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
+          {days.map(({ date, dateStr, index, classes, closures }) => (
+            <section key={dateStr} aria-label={fullDate.format(date)} className="min-w-0 rounded-lg border bg-white">
+              <div className={`flex items-baseline justify-between gap-2 rounded-t-lg border-b px-3 py-2 ${dateStr === anchor ? 'bg-blue-50 text-blue-800' : 'bg-slate-50 text-slate-800'}`}>
+                <h2 className="text-sm font-semibold"><span className="xl:hidden">{DAYS[index]}</span><span className="hidden xl:inline">{DAYS[index].slice(0, 3)}</span></h2>
+                <time dateTime={dateStr} className="whitespace-nowrap text-xs font-medium">{shortDate.format(date)}</time>
+              </div>
+              <div className="space-y-2 p-2">
+                {closures.map(closure => <p key={closure.id} className="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">{closure.title}</p>)}
+                {!classes.length && <p className="px-1 py-2 text-xs text-gray-500">No classes scheduled</p>}
+                {classes.map(item => (
+                  <button key={`${item.schedule.id}-${item.exception?.id || 'regular'}-${item.exception?.replacement_date === item.date && item.status !== 'moved' ? 'new' : 'original'}`} type="button" onClick={() => setDetail(item)}
+                    className={`block w-full rounded-md border px-2 py-2 text-left transition hover:border-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                      item.status === 'cancelled' || item.status === 'moved' ? 'border-gray-200 bg-gray-50 text-gray-600' :
+                      item.status === 'replacement' ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-blue-200 bg-blue-50 text-blue-950'}`}>
+                    <span className="block text-xs font-semibold tabular-nums">{timeLabel(item.start)} <span aria-hidden="true">–</span> {timeLabel(item.end)}</span>
+                    <span className="mt-1 block break-words text-sm font-semibold">{item.schedule.subject}</span>
+                    {item.status !== 'scheduled' && <span className="mt-1 block text-xs font-medium">{STATUS_LABELS[item.status]}</span>}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : <>
       {/* Day selector */}
       <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-2">
         {DAYS.map((day, i) => {
@@ -455,6 +513,39 @@ export default function TimetablePage() {
           </table>
         </CardContent>
       </Card>
+
+      </>}
+
+      <dialog ref={detailDialog} aria-labelledby="class-details-heading" aria-describedby="class-details-date"
+        onCancel={event => { event.preventDefault(); setDetail(null) }}
+        className="fixed m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md space-y-4 overflow-auto rounded-xl border bg-white p-5 shadow-xl backdrop:bg-black/50">
+          {detail && <>
+            <DialogHeader>
+              <DialogTitle id="class-details-heading">{detail.schedule.subject}</DialogTitle>
+              <DialogDescription id="class-details-date">{fullDate.format(localCalendarDate(detail.date))}</DialogDescription>
+            </DialogHeader>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border bg-slate-50 p-4 text-sm [&_dt]:text-slate-600 [&_dd]:font-medium">
+              <dt>Time</dt><dd>{timeLabel(detail.start)} – {timeLabel(detail.end)}</dd>
+              <dt>Teacher</dt><dd>{detail.schedule.teacher?.name || 'Not available'}</dd>
+              <dt>Room</dt><dd>{rooms.find(room => room.id === detail.roomId)?.name || (detail.roomId === detail.schedule.room_id ? detail.schedule.room?.name : null) || 'Not available'}</dd>
+              <dt>Class type</dt><dd>{CLASS_TYPES.find(type => type.value === detail.schedule.class_type)?.label || detail.schedule.class_type}</dd>
+              <dt>Exam system</dt><dd>{detail.schedule.exam_system}</dd>
+              <dt>Status</dt><dd>{STATUS_LABELS[detail.status]}</dd>
+              {detail.exception?.type === 'replacement' && detail.exception.replacement_date && <>
+                <dt>{detail.status === 'moved' ? 'Moved to' : 'Original date'}</dt>
+                <dd>{fullDate.format(localCalendarDate(detail.status === 'moved' ? detail.exception.replacement_date : detail.exception.date))}{detail.status === 'moved' && ` · ${timeLabel(detail.exception.replacement_start_time || detail.start)}`}</dd>
+              </>}
+            </dl>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button variant="ghost" onClick={() => setDetail(null)}>Close</Button>
+              <Button variant="outline" onClick={() => { setDetail(null); openEdit(detail.schedule) }}>Edit recurring</Button>
+              {(!detail.exception || (detail.exception.schedule_id && ['replacement', 'cancelled'].includes(detail.exception.type))) && <Button onClick={() => {
+                setDetail(null)
+                openException(detail.schedule, detail.exception?.date || detail.date, detail.exception)
+              }}>Manage this class</Button>}
+            </DialogFooter>
+          </>}
+      </dialog>
 
       {/* Cancel/Replace Dialog */}
       <Dialog open={exDialog} onOpenChange={setExDialog}>
