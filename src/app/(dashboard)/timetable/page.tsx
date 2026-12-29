@@ -34,6 +34,14 @@ const TEACHER_COLORS = [
   'bg-teal-100 text-teal-800 border-teal-200',
   'bg-yellow-100 text-yellow-800 border-yellow-200',
   'bg-red-100 text-red-800 border-red-200',
+  'bg-indigo-100 text-indigo-800 border-indigo-200',
+  'bg-lime-100 text-lime-800 border-lime-200',
+  'bg-cyan-100 text-cyan-800 border-cyan-200',
+  'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200',
+  'bg-emerald-100 text-emerald-800 border-emerald-200',
+  'bg-amber-100 text-amber-800 border-amber-200',
+  'bg-violet-100 text-violet-800 border-violet-200',
+  'bg-rose-100 text-rose-800 border-rose-200',
 ]
 
 const CLASS_TYPE_STYLES: Record<string, string> = {
@@ -71,7 +79,8 @@ export default function TimetablePage() {
   const { year } = useAcademicYear()
   const [schedules, setSchedules] = useState<(Schedule & { teacher?: Teacher; room?: Room })[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
-  const [teachers, setTeachers] = useState<Teacher[]>([])
+  const [allTeachers, setAllTeachers] = useState<Teacher[]>([])
+  const teachers = allTeachers.filter(t => t.status === 'active')
   const [exceptions, setExceptions] = useState<ScheduleException[]>([])
   const [classTypes, setClassTypes] = useState<ClassType[]>([])
   const [loadedWeek, setLoadedWeek] = useState('')
@@ -122,7 +131,7 @@ export default function TimetablePage() {
   const supabase = createClient()
 
   const teacherColorMap = new Map<string, string>()
-  teachers.forEach((t, i) => teacherColorMap.set(t.id, TEACHER_COLORS[i % TEACHER_COLORS.length]))
+  allTeachers.forEach((t, i) => teacherColorMap.set(t.id, TEACHER_COLORS[i % TEACHER_COLORS.length]))
 
   const load = useCallback(async () => {
     const id = ++requestId.current
@@ -130,7 +139,7 @@ export default function TimetablePage() {
     const [schedulesRes, roomsRes, teachersRes, exRes, ctRes] = await Promise.all([
       supabase.from('schedules').select('*, teacher:teachers(*), room:rooms(*)').eq('academic_year', year).eq('status', 'active'),
       supabase.from('rooms').select('*').eq('status', 'active').order('name'),
-      supabase.from('teachers').select('*').eq('status', 'active').order('name'),
+      supabase.from('teachers').select('*').order('name').order('id'),
       supabase.from('schedule_exceptions').select('*')
         .or(`and(date.gte.${weekStart},date.lte.${weekEnd}),and(replacement_date.gte.${weekStart},replacement_date.lte.${weekEnd})`),
       supabase.from('class_types').select('*').eq('academic_year', year).eq('status', 'active').order('name'),
@@ -139,7 +148,7 @@ export default function TimetablePage() {
     setLoadError([schedulesRes, roomsRes, teachersRes, exRes, ctRes].some(r => r.error) ? 'Could not load the timetable.' : '')
     setSchedules(schedulesRes.data || [])
     setRooms(roomsRes.data || [])
-    setTeachers(teachersRes.data || [])
+    setAllTeachers(teachersRes.data || [])
     setExceptions(exRes.data || [])
     setClassTypes(ctRes.data || [])
     setLoadedWeek(weekStart)
@@ -346,7 +355,7 @@ export default function TimetablePage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Timetable</h1>
-          <p className="mt-1 text-sm text-gray-600">See what’s on each day. Select a class for details.</p>
+          <p className="mt-1 text-sm text-gray-600">See who’s teaching and when. Select a time slot for class details.</p>
         </div>
         <Button className="bg-blue-600 hover:bg-blue-700" disabled={!ready} onClick={() => openCreate()}>
           <Plus className="mr-1 h-4 w-4" /> Add Class
@@ -384,11 +393,11 @@ export default function TimetablePage() {
                 {!classes.length && <p className="px-1 py-2 text-xs text-gray-500">No classes scheduled</p>}
                 {classes.map(item => (
                   <button key={`${item.schedule.id}-${item.exception?.id || 'regular'}-${item.exception?.replacement_date === item.date && item.status !== 'moved' ? 'new' : 'original'}`} type="button" onClick={() => setDetail(item)}
-                    className={`block w-full rounded-md border px-2 py-2 text-left transition hover:border-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
-                      item.status === 'cancelled' || item.status === 'moved' ? 'border-gray-200 bg-gray-50 text-gray-600' :
-                      item.status === 'replacement' ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-blue-200 bg-blue-50 text-blue-950'}`}>
+                    className={`block w-full rounded-md border px-2 py-2 text-left transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                      teacherColorMap.get(item.schedule.teacher_id) || 'border-gray-200 bg-gray-50 text-gray-800'}${
+                      item.status === 'cancelled' || item.status === 'moved' ? ' border-dashed' : ''}`}>
                     <span className="block text-xs font-semibold tabular-nums">{timeLabel(item.start)} <span aria-hidden="true">–</span> {timeLabel(item.end)}</span>
-                    <span className="mt-1 block break-words text-sm font-semibold">{item.schedule.subject}</span>
+                    <span className="mt-1 block break-words text-sm font-semibold">{item.schedule.teacher?.name || 'Teacher unavailable'}</span>
                     {item.status !== 'scheduled' && <span className="mt-1 block text-xs font-medium">{STATUS_LABELS[item.status]}</span>}
                   </button>
                 ))}
